@@ -1,0 +1,14 @@
+{
+  "name": "ClimaLivre — Previsão do tempo",
+  "short_name": "ClimaLivre",
+  "description": "Previsão do tempo gratuita e sem anúncios.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
