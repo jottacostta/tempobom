@@ -1,6 +1,6 @@
 {
-  "name": "ClimaLivre — Previsão do tempo",
-  "short_name": "ClimaLivre",
+  "name": "Tempo Bom — Previsão do tempo",
+  "short_name": "Tempo Bom",
   "description": "Previsão do tempo gratuita e sem anúncios.",
   "start_url": "./",
   "scope": "./",

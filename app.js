@@ -1,13 +1,13 @@
 "use strict";
 
-/* ClimaLivre — previsão do tempo grátis via Open-Meteo (sem chave/API key) */
+/* Tempo Bom — previsão do tempo grátis via Open-Meteo (sem chave/API key) */
 
 const GEO_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const AQI_URL = "https://air-quality-api.open-meteo.com/v1/air-quality";
 const RAINVIEWER_URL = "https://api.rainviewer.com/public/weather-maps.json";
 // Netlify Function (proxy do INMET). Absoluta p/ funcionar mesmo fora do Netlify.
-const ALERTAS_URL = "https://climalivre-br.netlify.app/.netlify/functions/alertas";
+const ALERTAS_URL = "https://tempobom.netlify.app/.netlify/functions/alertas";
 
 // Mapeamento dos códigos WMO -> { descrição, emoji dia, emoji noite }
 const WMO = {
@@ -61,12 +61,43 @@ const els = {
   aqiPm25: $("aqiPm25"), aqiPm10: $("aqiPm10"),
   radarSec: $("radarSec"), radarPlay: $("radarPlay"), radarTime: $("radarTime"),
   alertsSec: $("alertsSec"), alerts: $("alerts"),
+  installBtn: $("installBtn"), iosHint: $("iosHint"),
 };
+
+// ---------- instalação do PWA ----------
+let deferredPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();           // impede o mini-banner automático
+  deferredPrompt = e;
+  els.installBtn.hidden = false; // mostra nosso botão "Instalar app"
+});
+window.addEventListener("appinstalled", () => {
+  els.installBtn.hidden = true;
+  els.iosHint.hidden = true;
+  deferredPrompt = null;
+});
+els.installBtn.addEventListener("click", async () => {
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice;
+    deferredPrompt = null;
+    els.installBtn.hidden = true;
+  } else {
+    // iOS/Safari não suporta o prompt: mostra instruções.
+    els.iosHint.hidden = !els.iosHint.hidden;
+  }
+});
+(function initInstall() {
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  if (standalone) { els.installBtn.hidden = true; return; } // já instalado
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  if (isIOS) els.installBtn.hidden = false; // iOS: botão abre as instruções
+})();
 
 // ---------- tema (segue o sistema por padrão) ----------
 const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
 function systemTheme() { return prefersDark.matches ? "dark" : "light"; }
-function savedTheme() { try { return localStorage.getItem("cl-theme"); } catch { return null; } }
+function savedTheme() { try { return localStorage.getItem("tb-theme"); } catch { return null; } }
 
 function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", theme);
@@ -89,7 +120,7 @@ prefersDark.addEventListener("change", () => {
 els.themeBtn.addEventListener("click", () => {
   const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
   applyTheme(cur);
-  try { localStorage.setItem("cl-theme", cur); } catch {}
+  try { localStorage.setItem("tb-theme", cur); } catch {}
 });
 
 // ---------- busca de cidade (autocomplete) ----------
@@ -183,7 +214,7 @@ async function loadWeather(lat, lon, name, region) {
     loadAqi(lat, lon);
     initRadar(lat, lon);
     loadAlerts(lat, lon);
-    try { localStorage.setItem("cl-last", JSON.stringify({ lat, lon, name, region })); } catch {}
+    try { localStorage.setItem("tb-last", JSON.stringify({ lat, lon, name, region })); } catch {}
   } catch {
     showError("Não foi possível carregar a previsão. Verifique sua conexão.");
   } finally {
@@ -419,7 +450,7 @@ function showError(msg) {
 initTheme();
 (function restoreLast() {
   try {
-    const last = JSON.parse(localStorage.getItem("cl-last") || "null");
+    const last = JSON.parse(localStorage.getItem("tb-last") || "null");
     if (last) { els.input.value = last.name !== "Minha localização" ? last.name : ""; loadWeather(last.lat, last.lon, last.name, last.region); }
   } catch {}
 })();

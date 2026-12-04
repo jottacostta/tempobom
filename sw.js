@@ -1,5 +1,5 @@
-// Service Worker do ClimaLivre — cache do "shell" para abrir offline.
-const CACHE = "climalivre-v2";
+// Service Worker do Tempo Bom — cache do "shell" para abrir offline.
+const CACHE = "tempobom-v1";
 const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./manifest.json", "./icon.svg"];
 
 self.addEventListener("install", (e) => {

@@ -62,7 +62,7 @@ exports.handler = async (event) => {
   }
 
   try {
-    const res = await fetch(INMET_URL, { headers: { "User-Agent": "ClimaLivre/1.0" } });
+    const res = await fetch(INMET_URL, { headers: { "User-Agent": "TempoBom/1.0" } });
     if (!res.ok) throw new Error("INMET " + res.status);
     const data = await res.json();
 
