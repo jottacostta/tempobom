@@ -246,6 +246,76 @@ body {
 .leaflet-container { background: var(--card-2); font: inherit; }
 .leaflet-control-attribution { font-size: 10px; }
 
+/* Favoritos */
+.favs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+.fav-chip {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px;
+  background: var(--card); border: 1px solid var(--line); color: var(--text);
+  border-radius: 999px; padding: 8px 12px; font-size: 14px; cursor: pointer; white-space: nowrap;
+}
+.fav-chip:hover { border-color: var(--accent); }
+.fav-x { color: var(--muted); font-size: 16px; line-height: 1; padding: 0 2px; border-radius: 50%; }
+.fav-x:hover { color: #ef6a6a; }
+
+/* Botões do cabeçalho do card atual */
+.current-actions { display: flex; align-items: flex-start; gap: 8px; }
+.mini-btn {
+  background: var(--card-2); border: 1px solid var(--line); color: var(--text);
+  width: 38px; height: 38px; border-radius: 10px; font-size: 16px; cursor: pointer;
+}
+.mini-btn:hover { border-color: var(--accent); }
+
+/* MinuteCast */
+.minutecast { padding: 16px 18px; }
+.mc-head { display: flex; align-items: center; gap: 10px; }
+.mc-ico { font-size: 22px; }
+.mc-text { font-weight: 600; }
+.mc-bars { display: flex; align-items: flex-end; gap: 3px; height: 46px; margin-top: 12px; }
+.mc-bar { flex: 1; height: 100%; display: flex; align-items: flex-end; background: var(--card-2); border-radius: 4px; overflow: hidden; }
+.mc-bar > span { width: 100%; background: linear-gradient(180deg, #38bdf8, #1d4ed8); border-radius: 4px; min-height: 3px; }
+.mc-scale { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 6px; }
+
+/* O que vestir */
+.wear-text { font-size: 15px; margin-bottom: 12px; }
+.wear-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.wear-chip { display: flex; align-items: center; gap: 6px; background: var(--card-2); border-radius: 12px; padding: 8px 12px; font-size: 13px; font-weight: 600; }
+.wear-chip span { font-size: 18px; }
+
+/* Mais detalhes */
+.details-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.detail { background: var(--card-2); border-radius: 14px; padding: 12px 6px; text-align: center; display: flex; flex-direction: column; gap: 3px; }
+.detail-ico { font-size: 18px; }
+.detail-val { font-weight: 700; font-size: 15px; }
+.detail small { color: var(--muted); font-size: 11px; }
+
+/* Sol & Lua */
+.sunmoon { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.sun-arc { flex: 1 1 180px; min-width: 180px; }
+.sunmoon-info { flex: 1 1 160px; display: flex; flex-direction: column; gap: 8px; }
+.sm-row { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: var(--muted); }
+.sm-row strong { color: var(--text); }
+
+/* UV */
+.uv-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.uv-now { font-size: 22px; font-weight: 800; }
+.uv-bars { display: flex; align-items: flex-end; gap: 4px; height: 90px; }
+.uv-bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 4px; }
+.uv-bar > span { width: 100%; border-radius: 4px; min-height: 4px; }
+.uv-bar small { color: var(--muted); font-size: 10px; }
+.uv-days { display: flex; justify-content: space-between; gap: 6px; margin-top: 14px; }
+.uv-day { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.uv-day small { color: var(--muted); font-size: 12px; }
+.uv-dot { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #0b1120; }
+
+/* Atividades */
+.activities { display: flex; flex-direction: column; }
+.act { display: flex; align-items: center; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.act:last-child { border-bottom: none; }
+.act-ico { font-size: 22px; width: 28px; text-align: center; }
+.act-name { flex: 1; font-weight: 600; }
+.act-rate { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+.act-dot { width: 10px; height: 10px; border-radius: 50%; }
+
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .foot { text-align: center; padding: 8px 0; display: flex; flex-direction: column; gap: 3px; }

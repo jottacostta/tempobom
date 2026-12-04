@@ -47,6 +47,8 @@
       <ul id="suggestions" class="suggestions" hidden></ul>
     </form>
 
+    <div id="favsBar" class="favs" hidden></div>
+
     <main id="content" class="content">
       <div id="placeholder" class="placeholder">
         <div class="placeholder-emoji">🌤️</div>
@@ -63,7 +65,11 @@
             <h1 id="place" class="place">—</h1>
             <p id="updated" class="muted small"></p>
           </div>
-          <div id="currentIcon" class="current-icon" aria-hidden="true">·</div>
+          <div class="current-actions">
+            <button id="saveBtn" class="mini-btn" title="Salvar local">☆</button>
+            <button id="shareBtn" class="mini-btn" title="Compartilhar">📤</button>
+            <div id="currentIcon" class="current-icon" aria-hidden="true">·</div>
+          </div>
         </div>
         <div class="current-main">
           <div class="temp-big"><span id="temp">--</span><span class="deg">°</span></div>
@@ -77,6 +83,36 @@
           <div class="metric"><span class="metric-ico">🌧️</span><span id="precip">--%</span><small>Chuva</small></div>
           <div class="metric"><span class="metric-ico">💨</span><span id="wind">-- km/h</span><small>Vento</small></div>
           <div class="metric"><span class="metric-ico">☀️</span><span id="uv">--</span><small>UV</small></div>
+        </div>
+      </section>
+
+      <section id="minutecastSec" class="card minutecast" hidden>
+        <div class="mc-head"><span id="mcIco" class="mc-ico">🌧️</span><span id="mcText" class="mc-text">—</span></div>
+        <div id="mcBars" class="mc-bars"></div>
+        <div class="mc-scale"><span>agora</span><span id="mcEnd">+2h</span></div>
+      </section>
+
+      <section id="wearSec" class="card" hidden>
+        <h2 class="section-title">O que vestir hoje</h2>
+        <p id="wearText" class="wear-text">—</p>
+        <div id="wearChips" class="wear-chips"></div>
+      </section>
+
+      <section id="detailsSec" class="card" hidden>
+        <h2 class="section-title">Mais detalhes</h2>
+        <div id="detailsGrid" class="details-grid"></div>
+      </section>
+
+      <section id="sunmoonSec" class="card" hidden>
+        <h2 class="section-title">Sol &amp; Lua</h2>
+        <div class="sunmoon">
+          <div class="sun-arc" id="sunArc"></div>
+          <div class="sunmoon-info">
+            <div class="sm-row"><span>🌅 Nascer</span><strong id="sunrise">--:--</strong></div>
+            <div class="sm-row"><span>🌇 Pôr do sol</span><strong id="sunset">--:--</strong></div>
+            <div class="sm-row"><span>☀️ Luz do dia</span><strong id="daylight">--</strong></div>
+            <div class="sm-row"><span><span id="moonEmoji">🌙</span> Fase da lua</span><strong id="moonName">—</strong></div>
+          </div>
         </div>
       </section>
 
@@ -96,8 +132,20 @@
         <div id="hourly" class="hourly"></div>
       </section>
 
+      <section id="uvSec" class="card" hidden>
+        <h2 class="section-title">Índice UV</h2>
+        <div class="uv-head"><span id="uvNow" class="uv-now">—</span><span id="uvPeak" class="muted small"></span></div>
+        <div id="uvBars" class="uv-bars"></div>
+        <div id="uvDays" class="uv-days"></div>
+      </section>
+
+      <section id="activitiesSec" class="card" hidden>
+        <h2 class="section-title">Boas condições para</h2>
+        <div id="activities" class="activities"></div>
+      </section>
+
       <section id="dailySec" class="card" hidden>
-        <h2 class="section-title">7 dias</h2>
+        <h2 class="section-title">14 dias</h2>
         <div id="daily" class="daily"></div>
       </section>
 

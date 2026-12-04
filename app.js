@@ -62,7 +62,22 @@ const els = {
   radarSec: $("radarSec"), radarPlay: $("radarPlay"), radarTime: $("radarTime"),
   alertsSec: $("alertsSec"), alerts: $("alerts"),
   installBtn: $("installBtn"), iosHint: $("iosHint"),
+  favsBar: $("favsBar"), saveBtn: $("saveBtn"), shareBtn: $("shareBtn"),
+  minutecastSec: $("minutecastSec"), mcIco: $("mcIco"), mcText: $("mcText"), mcBars: $("mcBars"), mcEnd: $("mcEnd"),
+  wearSec: $("wearSec"), wearText: $("wearText"), wearChips: $("wearChips"),
+  detailsSec: $("detailsSec"), detailsGrid: $("detailsGrid"),
+  sunmoonSec: $("sunmoonSec"), sunrise: $("sunrise"), sunset: $("sunset"), daylight: $("daylight"),
+  moonEmoji: $("moonEmoji"), moonName: $("moonName"), sunArc: $("sunArc"),
+  uvSec: $("uvSec"), uvNow: $("uvNow"), uvPeak: $("uvPeak"), uvBars: $("uvBars"), uvDays: $("uvDays"),
+  activitiesSec: $("activitiesSec"), activities: $("activities"),
 };
+
+// estado da localização/dados atualmente exibidos (para salvar e compartilhar)
+let currentData = null;
+let currentLoc = null;
+
+// utilitário de hora
+function hhmm(d) { return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
 
 // ---------- instalação do PWA ----------
 let deferredPrompt = null;
@@ -185,11 +200,7 @@ els.geoBtn.addEventListener("click", () => {
     async (pos) => {
       els.geoBtn.textContent = "📍";
       const { latitude, longitude } = pos.coords;
-      let name = "Sua localização", region = "";
-      try {
-        // geocodificação reversa simples via Open-Meteo não existe; usamos coordenadas
-        name = "Minha localização";
-      } catch {}
+      const { name, region } = await reverseGeocode(latitude, longitude);
       loadWeather(latitude, longitude, name, region);
     },
     () => { els.geoBtn.textContent = "📍"; showError("Não foi possível obter sua localização."); },
@@ -202,12 +213,14 @@ async function loadWeather(lat, lon, name, region) {
   showError(null);
   els.content.classList.add("loading");
   try {
+    currentLoc = { lat: +lat, lon: +lon, name, region };
     const params = new URLSearchParams({
       latitude: lat, longitude: lon,
-      current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m",
-      hourly: "temperature_2m,weather_code,precipitation_probability,is_day",
-      daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max",
-      timezone: "auto", forecast_days: "7",
+      current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure,cloud_cover,wind_direction_10m",
+      hourly: "temperature_2m,weather_code,precipitation_probability,is_day,uv_index,dew_point_2m,visibility",
+      daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset,daylight_duration,wind_speed_10m_max",
+      minutely_15: "precipitation",
+      timezone: "auto", forecast_days: "14",
     });
     const data = await (await fetch(`${FORECAST_URL}?${params}`)).json();
     render(data, name, region);
@@ -223,6 +236,7 @@ async function loadWeather(lat, lon, name, region) {
 }
 
 function render(data, name, region) {
+  currentData = data;
   const c = data.current;
   const isDay = c.is_day === 1;
   const info = wmoInfo(c.weather_code, isDay);
@@ -248,6 +262,13 @@ function render(data, name, region) {
 
   renderHourly(data);
   renderDaily(data);
+  renderMinutecast(data);
+  renderWear(data);
+  renderDetails(data);
+  renderSunMoon(data);
+  renderUV(data);
+  renderActivities(data);
+  updateSaveBtn();
 }
 
 function nowHourIndex(data) {
@@ -440,6 +461,280 @@ els.radarPlay.addEventListener("click", () => {
   else startRadar();
 });
 
+// ---------- geocodificação reversa (nome do local a partir das coordenadas) ----------
+async function reverseGeocode(lat, lon) {
+  try {
+    const u = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=pt`;
+    const d = await (await fetch(u)).json();
+    const name = d.locality || d.city || d.principalSubdivision || "Minha localização";
+    const region = [d.principalSubdivision, d.countryName].filter(Boolean).join(", ");
+    return { name, region };
+  } catch { return { name: "Minha localização", region: "" }; }
+}
+
+// ---------- MinuteCast (precipitação de 15 em 15 min, próximas 2h) ----------
+function renderMinutecast(data) {
+  const m = data.minutely_15;
+  if (!m || !m.time || !m.precipitation) { els.minutecastSec.hidden = true; return; }
+  const now = Date.now();
+  let start = 0;
+  for (let i = 0; i < m.time.length; i++) { if (new Date(m.time[i]).getTime() >= now - 15 * 60000) { start = i; break; } }
+  const slice = [];
+  for (let i = start; i < Math.min(start + 8, m.time.length); i++) slice.push({ t: new Date(m.time[i]), p: m.precipitation[i] ?? 0 });
+  if (!slice.length) { els.minutecastSec.hidden = true; return; }
+
+  const rainingNow = slice[0].p >= 0.1;
+  let text, ico;
+  if (rainingNow) {
+    const stop = slice.findIndex((s) => s.p < 0.1);
+    if (stop === -1) { text = "Chuva pelas próximas 2 horas."; ico = "🌧️"; }
+    else { text = `A chuva deve parar por volta de ${hhmm(slice[stop].t)}.`; ico = "🌦️"; }
+  } else {
+    const begin = slice.findIndex((s) => s.p >= 0.1);
+    if (begin === -1) { text = "Sem chuva prevista nas próximas 2 horas."; ico = "☀️"; }
+    else { const mins = Math.round((slice[begin].t - slice[0].t) / 60000); text = `Chuva deve começar em ~${mins} min (${hhmm(slice[begin].t)}).`; ico = "🌧️"; }
+  }
+  els.mcIco.textContent = ico;
+  els.mcText.textContent = text;
+  const maxP = Math.max(0.5, ...slice.map((s) => s.p));
+  els.mcBars.innerHTML = slice.map((s) => {
+    const h = Math.round((s.p / maxP) * 100);
+    const on = s.p >= 0.1;
+    return `<div class="mc-bar" title="${hhmm(s.t)} · ${s.p.toFixed(1)}mm"><span style="height:${on ? Math.max(h, 10) : 3}%"></span></div>`;
+  }).join("");
+  els.mcEnd.textContent = hhmm(slice[slice.length - 1].t);
+  els.minutecastSec.hidden = false;
+}
+
+// ---------- o que vestir hoje ----------
+function renderWear(data) {
+  const d = data.daily, c = data.current;
+  const feels = c.apparent_temperature;
+  const tmax = d.temperature_2m_max[0];
+  const rain = d.precipitation_probability_max[0] ?? 0;
+  const uv = d.uv_index_max[0] ?? 0;
+  const chips = [];
+  let roupa;
+  if (tmax < 12) { roupa = "casaco pesado"; chips.push(["🧥", "Casaco"]); }
+  else if (tmax < 18) { roupa = "um casaco ou jaqueta"; chips.push(["🧥", "Casaco"]); }
+  else if (tmax < 24) { roupa = "manga longa leve"; chips.push(["👕", "Manga longa"]); }
+  else if (tmax < 29) { roupa = "camiseta"; chips.push(["👕", "Camiseta"]); }
+  else { roupa = "roupas leves"; chips.push(["🩳", "Leve"]); }
+
+  let txt = `Máxima de ${Math.round(tmax)}° (sensação ${Math.round(feels)}°). Vista ${roupa}.`;
+  if (rain >= 40) { chips.push(["☂️", "Guarda-chuva"]); txt += ` ${rain}% de chuva — leve guarda-chuva.`; }
+  else { chips.push(["🙂", "Sem guarda-chuva"]); }
+  if (uv >= 6) { chips.push(["🕶️", "Protetor solar"]); txt += " UV alto, use protetor."; }
+  els.wearText.textContent = txt;
+  els.wearChips.innerHTML = chips.map(([e, l]) => `<div class="wear-chip"><span>${e}</span>${l}</div>`).join("");
+  els.wearSec.hidden = false;
+}
+
+// ---------- mais detalhes ----------
+function dirCompass(deg) { const dirs = ["N", "NE", "L", "SE", "S", "SO", "O", "NO"]; return dirs[Math.round(deg / 45) % 8]; }
+function renderDetails(data) {
+  const c = data.current;
+  const hi = nowHourIndex(data);
+  const dew = data.hourly.dew_point_2m ? data.hourly.dew_point_2m[hi] : null;
+  const vis = data.hourly.visibility ? data.hourly.visibility[hi] : null;
+  const items = [
+    ["💧", "Ponto de orvalho", dew != null ? Math.round(dew) + "°" : "--"],
+    ["📊", "Pressão", c.surface_pressure != null ? Math.round(c.surface_pressure) + " hPa" : "--"],
+    ["👁️", "Visibilidade", vis != null ? Math.round(vis / 1000) + " km" : "--"],
+    ["💨", "Rajadas", c.wind_gusts_10m != null ? Math.round(c.wind_gusts_10m) + " km/h" : "--"],
+    ["🧭", "Direção", c.wind_direction_10m != null ? dirCompass(c.wind_direction_10m) : "--"],
+    ["☁️", "Nebulosidade", c.cloud_cover != null ? c.cloud_cover + "%" : "--"],
+  ];
+  els.detailsGrid.innerHTML = items.map(([e, l, v]) =>
+    `<div class="detail"><span class="detail-ico">${e}</span><span class="detail-val">${v}</span><small>${l}</small></div>`).join("");
+  els.detailsSec.hidden = false;
+}
+
+// ---------- sol & lua ----------
+function moonPhase(date) {
+  const syn = 29.530588853;
+  const ref = Date.UTC(2000, 0, 6, 18, 14);
+  const days = (date.getTime() - ref) / 86400000;
+  const phase = ((days % syn) + syn) % syn;
+  const names = [["🌑", "Lua nova"], ["🌒", "Crescente côncava"], ["🌓", "Quarto crescente"], ["🌔", "Crescente gibosa"],
+    ["🌕", "Lua cheia"], ["🌖", "Minguante gibosa"], ["🌗", "Quarto minguante"], ["🌘", "Minguante côncava"]];
+  return names[Math.floor((phase / syn) * 8 + 0.5) % 8];
+}
+function sunArcSVG(prog) {
+  const cx = 130, cy = 95, rx = 120, ry = 85;
+  const th = Math.PI * (1 - prog);
+  const x = (cx + rx * Math.cos(th)).toFixed(1);
+  const y = (cy - ry * Math.sin(th)).toFixed(1);
+  return `<svg viewBox="0 0 260 108" width="100%" height="100%" preserveAspectRatio="xMidYMax meet">
+    <path d="M10 95 A ${rx} ${ry} 0 0 1 250 95" fill="none" stroke="var(--line)" stroke-width="3" stroke-dasharray="3 7" stroke-linecap="round"/>
+    <circle cx="${x}" cy="${y}" r="9" fill="#ffd23f"/>
+  </svg>`;
+}
+function renderSunMoon(data) {
+  const d = data.daily;
+  const sr = d.sunrise && d.sunrise[0], ss = d.sunset && d.sunset[0];
+  if (!sr || !ss) { els.sunmoonSec.hidden = true; return; }
+  const srD = new Date(sr), ssD = new Date(ss);
+  els.sunrise.textContent = hhmm(srD);
+  els.sunset.textContent = hhmm(ssD);
+  const dl = d.daylight_duration && d.daylight_duration[0];
+  if (dl) { els.daylight.textContent = `${Math.floor(dl / 3600)}h ${Math.round((dl % 3600) / 60)}min`; }
+  const [em, nm] = moonPhase(new Date());
+  els.moonEmoji.textContent = em; els.moonName.textContent = nm;
+  let prog = (Date.now() - srD.getTime()) / (ssD.getTime() - srD.getTime());
+  prog = Math.max(0, Math.min(1, prog));
+  els.sunArc.innerHTML = sunArcSVG(prog);
+  els.sunmoonSec.hidden = false;
+}
+
+// ---------- índice UV ----------
+function uvCategory(v) {
+  if (v < 3) return ["Baixo", "#34d399"];
+  if (v < 6) return ["Moderado", "#f7d154"];
+  if (v < 8) return ["Alto", "#f59e4b"];
+  if (v < 11) return ["Muito alto", "#ef6a6a"];
+  return ["Extremo", "#a855f7"];
+}
+function renderUV(data) {
+  const h = data.hourly;
+  if (!h.uv_index) { els.uvSec.hidden = true; return; }
+  const todayStr = (h.time[nowHourIndex(data)] || "").slice(0, 10);
+  const pts = [];
+  for (let i = 0; i < h.time.length; i++) {
+    const hr = +h.time[i].slice(11, 13);
+    if (h.time[i].slice(0, 10) === todayStr && hr >= 5 && hr <= 19) pts.push({ h: hr, v: h.uv_index[i] ?? 0 });
+  }
+  if (!pts.length) { els.uvSec.hidden = true; return; }
+  const peak = pts.reduce((a, b) => (b.v > a.v ? b : a), pts[0]);
+  const [cat, col] = uvCategory(peak.v);
+  els.uvNow.textContent = cat; els.uvNow.style.color = col;
+  els.uvPeak.textContent = `Pico de ${peak.v.toFixed(1)} às ${String(peak.h).padStart(2, "0")}:00`;
+  const maxV = Math.max(3, ...pts.map((p) => p.v));
+  els.uvBars.innerHTML = pts.map((p) => {
+    const [, c] = uvCategory(p.v);
+    return `<div class="uv-bar" title="${p.h}:00 · UV ${p.v.toFixed(1)}"><span style="height:${Math.max(Math.round((p.v / maxV) * 100), 4)}%;background:${c}"></span><small>${p.h}</small></div>`;
+  }).join("");
+  const dn = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  const dd = data.daily;
+  let days = "";
+  for (let i = 0; i < Math.min(5, dd.time.length); i++) {
+    const v = dd.uv_index_max[i] ?? 0; const [, c] = uvCategory(v);
+    const lbl = i === 0 ? "Hoje" : dn[new Date(dd.time[i] + "T12:00").getDay()];
+    days += `<div class="uv-day"><small>${lbl}</small><span class="uv-dot" style="background:${c}">${Math.round(v)}</span></div>`;
+  }
+  els.uvDays.innerHTML = days;
+  els.uvSec.hidden = false;
+}
+
+// ---------- índices de atividades ----------
+function ratingLabel(s) {
+  if (s >= 75) return ["Ótimo", "#34d399"];
+  if (s >= 55) return ["Bom", "#86c26b"];
+  if (s >= 35) return ["Razoável", "#f7d154"];
+  return ["Ruim", "#ef6a6a"];
+}
+function renderActivities(data) {
+  const d = data.daily, c = data.current;
+  const tmax = d.temperature_2m_max[0], tmin = d.temperature_2m_min[0];
+  const tmed = (tmax + tmin) / 2;
+  const rain = d.precipitation_probability_max[0] ?? 0;
+  const wind = d.wind_speed_10m_max ? d.wind_speed_10m_max[0] : (c.wind_speed_10m || 0);
+  const uv = d.uv_index_max[0] ?? 0;
+  const cloud = c.cloud_cover ?? 50;
+  const dry = 100 - rain;
+  const calm = Math.max(0, 100 - wind * 3);
+  const tScore = (t, ideal, span) => Math.max(0, 100 - (Math.abs(t - ideal) / span) * 100);
+  const acts = [
+    ["🏖️", "Praia e Piscina", 0.4 * tScore(tmax, 30, 12) + 0.4 * dry + 0.2 * Math.max(0, 100 - Math.abs(uv - 7) / 7 * 60)],
+    ["🏃", "Corrida", 0.4 * tScore(tmed, 20, 10) + 0.4 * dry + 0.2 * calm],
+    ["🚴", "Ciclismo", 0.35 * tScore(tmed, 22, 12) + 0.35 * dry + 0.3 * calm],
+    ["🎣", "Pesca", 0.5 * dry + 0.5 * calm],
+    ["🥾", "Caminhada", 0.4 * tScore(tmed, 21, 11) + 0.4 * dry + 0.2 * calm],
+    ["🔭", "Observar estrelas", 0.6 * (100 - cloud) + 0.4 * dry],
+  ];
+  els.activities.innerHTML = acts.map(([e, n, s]) => {
+    const sc = Math.round(Math.max(0, Math.min(100, s)));
+    const [lbl, col] = ratingLabel(sc);
+    return `<div class="act"><span class="act-ico">${e}</span><span class="act-name">${n}</span><span class="act-rate" style="color:${col}">${lbl}<span class="act-dot" style="background:${col}"></span></span></div>`;
+  }).join("");
+  els.activitiesSec.hidden = false;
+}
+
+// ---------- locais favoritos ----------
+function getFavs() { try { return JSON.parse(localStorage.getItem("tb-favs") || "[]"); } catch { return []; } }
+function setFavs(a) { try { localStorage.setItem("tb-favs", JSON.stringify(a)); } catch {} }
+function favKey(l) { return `${(+l.lat).toFixed(2)},${(+l.lon).toFixed(2)}`; }
+function isFav(l) { return getFavs().some((f) => favKey(f) === favKey(l)); }
+function renderFavs() {
+  const favs = getFavs();
+  if (!favs.length) { els.favsBar.hidden = true; els.favsBar.innerHTML = ""; return; }
+  els.favsBar.innerHTML = favs.map((f, i) =>
+    `<button class="fav-chip" data-i="${i}">${f.name}<span class="fav-x" data-x="${i}">×</span></button>`).join("");
+  els.favsBar.hidden = false;
+}
+function updateSaveBtn() {
+  if (!currentLoc) return;
+  const fav = isFav(currentLoc);
+  els.saveBtn.textContent = fav ? "★" : "☆";
+  els.saveBtn.title = fav ? "Remover dos salvos" : "Salvar local";
+}
+els.favsBar.addEventListener("click", (e) => {
+  const x = e.target.closest(".fav-x");
+  if (x) { e.stopPropagation(); const a = getFavs(); a.splice(+x.dataset.x, 1); setFavs(a); renderFavs(); updateSaveBtn(); return; }
+  const chip = e.target.closest(".fav-chip");
+  if (chip) { const f = getFavs()[+chip.dataset.i]; if (f) { els.input.value = f.name; loadWeather(f.lat, f.lon, f.name, f.region); } }
+});
+els.saveBtn.addEventListener("click", () => {
+  if (!currentLoc) return;
+  let a = getFavs();
+  if (isFav(currentLoc)) a = a.filter((f) => favKey(f) !== favKey(currentLoc));
+  else a.push({ name: currentLoc.name, region: currentLoc.region, lat: currentLoc.lat, lon: currentLoc.lon });
+  setFavs(a); renderFavs(); updateSaveBtn();
+});
+
+// ---------- compartilhar card (imagem) ----------
+els.shareBtn.addEventListener("click", shareCard);
+function buildShareImage() {
+  return new Promise((resolve) => {
+    const W = 1080, H = 1080;
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+    const ctx = cv.getContext("2d");
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, "#1d4ed8"); g.addColorStop(1, "#4ab4f0");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const c = currentData.current; const info = wmoInfo(c.weather_code, c.is_day === 1);
+    ctx.textAlign = "left"; ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.font = "600 42px system-ui, sans-serif";
+    ctx.fillText("⛅ Tempo Bom", 70, 115);
+    ctx.fillStyle = "#fff"; ctx.font = "700 66px system-ui, sans-serif";
+    ctx.fillText(currentLoc.name, 70, 230);
+    ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.font = "400 34px system-ui, sans-serif";
+    ctx.fillText(currentLoc.region || "", 70, 285);
+    ctx.textAlign = "center"; ctx.font = "150px system-ui, sans-serif";
+    ctx.fillText(info.icon, W / 2, 530);
+    ctx.fillStyle = "#fff"; ctx.font = "200 230px system-ui, sans-serif";
+    ctx.fillText(Math.round(c.temperature_2m) + "°", W / 2, 740);
+    ctx.font = "500 50px system-ui, sans-serif"; ctx.fillStyle = "rgba(255,255,255,.95)";
+    ctx.fillText(info.desc, W / 2, 810);
+    ctx.font = "400 38px system-ui, sans-serif"; ctx.fillStyle = "rgba(255,255,255,.85)";
+    ctx.fillText(`Sensação ${Math.round(c.apparent_temperature)}°   💧 ${c.relative_humidity_2m}%   💨 ${Math.round(c.wind_speed_10m)} km/h`, W / 2, 890);
+    ctx.font = "400 34px system-ui, sans-serif"; ctx.fillStyle = "rgba(255,255,255,.75)";
+    ctx.fillText("tempobom.netlify.app  ·  © JCSolutions", W / 2, 1010);
+    cv.toBlob((b) => resolve(b), "image/png");
+  });
+}
+async function shareCard() {
+  if (!currentData || !currentLoc) return;
+  const blob = await buildShareImage();
+  if (!blob) return;
+  const file = new File([blob], "tempobom.png", { type: "image/png" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: "Tempo Bom", text: `Previsão de ${currentLoc.name} — tempobom.netlify.app` }); return; } catch {}
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a"); a.href = url; a.download = "tempobom.png"; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 function showError(msg) {
   if (!msg) { els.error.hidden = true; els.error.textContent = ""; return; }
   els.error.hidden = false;
@@ -448,6 +743,7 @@ function showError(msg) {
 
 // ---------- início ----------
 initTheme();
+renderFavs();
 (function restoreLast() {
   try {
     const last = JSON.parse(localStorage.getItem("tb-last") || "null");
