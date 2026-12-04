@@ -6,6 +6,8 @@ const GEO_URL = "https://geocoding-api.open-meteo.com/v1/search";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 const AQI_URL = "https://air-quality-api.open-meteo.com/v1/air-quality";
 const RAINVIEWER_URL = "https://api.rainviewer.com/public/weather-maps.json";
+// Netlify Function (proxy do INMET). Absoluta p/ funcionar mesmo fora do Netlify.
+const ALERTAS_URL = "https://climalivre-br.netlify.app/.netlify/functions/alertas";
 
 // Mapeamento dos códigos WMO -> { descrição, emoji dia, emoji noite }
 const WMO = {
@@ -58,6 +60,7 @@ const els = {
   aqiSec: $("aqiSec"), aqiBadge: $("aqiBadge"), aqiLabel: $("aqiLabel"),
   aqiPm25: $("aqiPm25"), aqiPm10: $("aqiPm10"),
   radarSec: $("radarSec"), radarPlay: $("radarPlay"), radarTime: $("radarTime"),
+  alertsSec: $("alertsSec"), alerts: $("alerts"),
 };
 
 // ---------- tema (segue o sistema por padrão) ----------
@@ -179,6 +182,7 @@ async function loadWeather(lat, lon, name, region) {
     render(data, name, region);
     loadAqi(lat, lon);
     initRadar(lat, lon);
+    loadAlerts(lat, lon);
     try { localStorage.setItem("cl-last", JSON.stringify({ lat, lon, name, region })); } catch {}
   } catch {
     showError("Não foi possível carregar a previsão. Verifique sua conexão.");
@@ -276,6 +280,45 @@ function renderDaily(data) {
       </div>`;
     els.daily.appendChild(row);
   }
+}
+
+// ---------- alertas de tempo severo (INMET via Netlify Function) ----------
+function textoData(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+async function loadAlerts(lat, lon) {
+  els.alertsSec.hidden = true;
+  els.alerts.innerHTML = "";
+  try {
+    const r = await fetch(`${ALERTAS_URL}?lat=${lat}&lon=${lon}`);
+    if (!r.ok) return;
+    const d = await r.json();
+    const avisos = d.avisos || [];
+    if (!avisos.length) return;
+
+    avisos.forEach((a) => {
+      const div = document.createElement("div");
+      div.className = "alert";
+      div.style.setProperty("--alert-c", a.cor || "#f59e0b");
+      const risco = (a.riscos && a.riscos[0]) ? a.riscos[0] : "";
+      const instr = (a.instrucoes && a.instrucoes[0]) ? a.instrucoes[0] : "";
+      const periodo = [textoData(a.inicio), textoData(a.fim)].filter(Boolean).join(" até ");
+      div.innerHTML = `
+        <div class="alert-top">
+          <span class="alert-ico">⚠️</span>
+          <span class="alert-title">${a.descricao}</span>
+          ${a.severidade ? `<span class="alert-sev">${a.severidade}</span>` : ""}
+        </div>
+        ${periodo ? `<div class="alert-when">${periodo}</div>` : ""}
+        ${risco ? `<div class="alert-risk">${risco}</div>` : ""}
+        ${instr ? `<details><summary>O que fazer</summary><p>${instr}</p></details>` : ""}`;
+      els.alerts.appendChild(div);
+    });
+    els.alertsSec.hidden = false;
+  } catch { /* função indisponível (ex.: host sem Netlify) — ignora */ }
 }
 
 // ---------- qualidade do ar ----------

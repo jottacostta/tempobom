@@ -171,6 +171,30 @@ body {
 .bar { flex: 1; height: 6px; border-radius: 4px; background: var(--line); position: relative; max-width: 90px; }
 .bar > span { position: absolute; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #38bdf8, #fb923c); }
 
+/* Alertas INMET */
+.alerts { display: flex; flex-direction: column; gap: 10px; }
+.alert {
+  border-radius: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-left: 6px solid var(--alert-c, #f59e0b);
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+.alert-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.alert-ico { font-size: 20px; }
+.alert-title { font-weight: 800; }
+.alert-sev {
+  margin-left: auto; font-size: 11px; font-weight: 700;
+  padding: 3px 9px; border-radius: 999px;
+  background: var(--alert-c, #f59e0b); color: #1a1a1a;
+}
+.alert-when { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.alert-risk { font-size: 13px; margin-top: 8px; }
+.alert details { margin-top: 8px; }
+.alert summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+.alert details p { font-size: 13px; color: var(--muted); margin-top: 6px; }
+
 /* Qualidade do ar */
 .aqi { display: flex; align-items: center; gap: 14px; }
 .aqi-badge {

@@ -1,0 +1,15 @@
+# Configuração do Netlify — ClimaLivre (© JCSolutions)
+[build]
+  publish = "."
+  functions = "netlify/functions"
+
+# Cache curto do HTML para sempre pegar a versão nova; assets podem cachear mais.
+[[headers]]
+  for = "/*.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
