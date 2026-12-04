@@ -1,6 +1,7 @@
 // Service Worker do Tempo Bom — cache do "shell" para abrir offline.
-const CACHE = "tempobom-v1";
-const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./manifest.json", "./icon.svg"];
+const CACHE = "tempobom-v2";
+const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./manifest.json",
+  "./icon.svg", "./icon-192.png", "./icon-512.png", "./icon-512-maskable.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

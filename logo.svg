@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 120" font-family="system-ui, 'Segoe UI', Roboto, sans-serif">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1d4ed8"/>
+      <stop offset="1" stop-color="#4ab4f0"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff6c2"/>
+      <stop offset="0.55" stop-color="#ffd23f"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </radialGradient>
+    <linearGradient id="cloud" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#dcebf8"/>
+    </linearGradient>
+  </defs>
+
+  <!-- ícone -->
+  <g transform="translate(8,12)">
+    <rect width="96" height="96" rx="22" fill="url(#sky)"/>
+    <g transform="scale(0.1875)">
+      <circle cx="196" cy="180" r="120" fill="#ffd23f" opacity="0.20"/>
+      <circle cx="196" cy="180" r="86" fill="url(#sun)"/>
+      <path transform="translate(112,202) scale(12)" fill="url(#cloud)"
+        d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z"/>
+    </g>
+  </g>
+
+  <!-- texto -->
+  <text x="124" y="74" font-size="56" font-weight="800" fill="#0f1b33">Tempo <tspan fill="#2563eb">Bom</tspan></text>
+  <text x="126" y="100" font-size="17" font-weight="600" fill="#5a6b8c" letter-spacing="0.5">Previsão do tempo grátis</text>
+</svg>
