@@ -8,6 +8,7 @@ const AQI_URL = "https://air-quality-api.open-meteo.com/v1/air-quality";
 const RAINVIEWER_URL = "https://api.rainviewer.com/public/weather-maps.json";
 // Netlify Function (proxy do INMET). Absoluta p/ funcionar mesmo fora do Netlify.
 const ALERTAS_URL = "https://tempobom.netlify.app/.netlify/functions/alertas";
+const NOTICIAS_URL = "https://tempobom.netlify.app/.netlify/functions/noticias";
 
 // Mapeamento dos códigos WMO -> { descrição, emoji dia, emoji noite }
 const WMO = {
@@ -61,7 +62,7 @@ const els = {
   aqiPm25: $("aqiPm25"), aqiPm10: $("aqiPm10"),
   radarSec: $("radarSec"), radarPlay: $("radarPlay"), radarTime: $("radarTime"),
   alertsSec: $("alertsSec"), alerts: $("alerts"),
-  installBtn: $("installBtn"), iosHint: $("iosHint"),
+  installBtn: $("installBtn"), iosHint: $("iosHint"), notifyBtn: $("notifyBtn"),
   favsBar: $("favsBar"), saveBtn: $("saveBtn"), shareBtn: $("shareBtn"),
   minutecastSec: $("minutecastSec"), mcIco: $("mcIco"), mcText: $("mcText"), mcBars: $("mcBars"), mcEnd: $("mcEnd"),
   wearSec: $("wearSec"), wearText: $("wearText"), wearChips: $("wearChips"),
@@ -70,6 +71,7 @@ const els = {
   moonEmoji: $("moonEmoji"), moonName: $("moonName"), sunArc: $("sunArc"),
   uvSec: $("uvSec"), uvNow: $("uvNow"), uvPeak: $("uvPeak"), uvBars: $("uvBars"), uvDays: $("uvDays"),
   activitiesSec: $("activitiesSec"), activities: $("activities"),
+  tipText: $("tipText"), newsSec: $("newsSec"), news: $("news"),
 };
 
 // estado da localização/dados atualmente exibidos (para salvar e compartilhar)
@@ -108,6 +110,118 @@ els.installBtn.addEventListener("click", async () => {
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
   if (isIOS) els.installBtn.hidden = false; // iOS: botão abre as instruções
 })();
+
+// ---------- notificações (alertas e resumo do tempo) ----------
+// Funciona sem servidor: as notificações são geradas pelo próprio app ao abrir/
+// atualizar a previsão do local salvo (alertas do INMET, chuva a caminho e
+// resumo diário). Precisa de permissão do usuário (gesto no botão 🔔).
+const NOTIFY_ON = "tb-notify";        // "1" quando o usuário ativou
+const NOTIFY_LAST = "tb-notify-last"; // controle para não repetir no mesmo dia
+
+function notifySupported() {
+  return "Notification" in window && window.isSecureContext;
+}
+function notifyEnabled() {
+  try { return localStorage.getItem(NOTIFY_ON) === "1" && Notification.permission === "granted"; }
+  catch { return false; }
+}
+function updateNotifyBtn() {
+  if (!notifySupported()) { els.notifyBtn.hidden = true; return; }
+  els.notifyBtn.hidden = false;
+  const on = notifyEnabled();
+  els.notifyBtn.textContent = on ? "🔔" : "🔕";
+  els.notifyBtn.classList.toggle("on", on);
+  els.notifyBtn.title = on ? "Notificações ativadas (toque para desligar)" : "Ativar alertas e notificações";
+}
+els.notifyBtn.addEventListener("click", async () => {
+  if (!notifySupported()) return;
+  if (notifyEnabled()) {               // já ativo -> desliga
+    try { localStorage.setItem(NOTIFY_ON, "0"); } catch {}
+    updateNotifyBtn();
+    return;
+  }
+  let perm = Notification.permission;
+  if (perm !== "granted") { try { perm = await Notification.requestPermission(); } catch {} }
+  if (perm === "granted") {
+    try { localStorage.setItem(NOTIFY_ON, "1"); } catch {}
+    updateNotifyBtn();
+    sendNotify("🔔 Notificações ativadas", "Vamos te avisar sobre alertas de tempo severo, chuva a caminho e o resumo do dia para o seu local salvo.", "tb-welcome");
+    if (currentData && currentLoc) maybeNotifyWeather(currentData, currentLoc.name);
+  } else if (perm === "denied") {
+    showError("As notificações estão bloqueadas nas configurações do navegador para este site. Permita-as para receber os avisos.");
+    setTimeout(() => showError(null), 6000);
+  }
+});
+
+// Mostra uma notificação. Usa o Service Worker quando possível (melhor no celular).
+async function sendNotify(title, body, tag) {
+  if (!notifyEnabled()) return;
+  const opts = { body, tag, icon: "icon-192.png", badge: "icon-192.png", lang: "pt-BR", renotify: true };
+  try {
+    if ("serviceWorker" in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && reg.showNotification) { await reg.showNotification(title, opts); return; }
+    }
+    new Notification(title, opts);
+  } catch { try { new Notification(title, opts); } catch {} }
+}
+
+// Controle para não repetir a mesma notificação no mesmo dia/local.
+function notifiedToday(key) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NOTIFY_LAST) || "{}");
+    const hoje = new Date().toISOString().slice(0, 10);
+    if (raw.dia !== hoje) return false;
+    return (raw.keys || []).includes(key);
+  } catch { return false; }
+}
+function marcarNotificado(key) {
+  try {
+    const hoje = new Date().toISOString().slice(0, 10);
+    let raw = JSON.parse(localStorage.getItem(NOTIFY_LAST) || "{}");
+    if (raw.dia !== hoje) raw = { dia: hoje, keys: [] };
+    if (!raw.keys.includes(key)) raw.keys.push(key);
+    localStorage.setItem(NOTIFY_LAST, JSON.stringify(raw));
+  } catch {}
+}
+
+// Gera as notificações de chuva a caminho e resumo do dia a partir da previsão.
+function maybeNotifyWeather(data, name) {
+  if (!notifyEnabled() || !data || !data.hourly) return;
+  const local = name || "seu local";
+  const h = data.hourly;
+  const start = nowHourIndex(data);
+
+  // 1) Chuva a caminho nas próximas ~6h (probabilidade alta)
+  const limite = Math.min(start + 6, h.time.length);
+  for (let i = start + 1; i < limite; i++) {
+    const prob = h.precipitation_probability[i] ?? 0;
+    if (prob >= 70) {
+      const hora = String(new Date(h.time[i]).getHours()).padStart(2, "0");
+      const key = "chuva-" + new Date(h.time[i]).toISOString().slice(0, 13);
+      if (!notifiedToday(key)) {
+        sendNotify(`🌧️ Chuva a caminho em ${local}`, `${prob}% de chance de chuva por volta das ${hora}h. Leve o guarda-chuva!`, "tb-chuva");
+        marcarNotificado(key);
+      }
+      break;
+    }
+  }
+
+  // 2) Resumo do dia (uma vez por dia por local)
+  const d = data.daily;
+  if (d && d.temperature_2m_max) {
+    const key = "resumo-" + local;
+    if (!notifiedToday(key)) {
+      const tmax = Math.round(d.temperature_2m_max[0]);
+      const tmin = Math.round(d.temperature_2m_min[0]);
+      const info = wmoInfo(d.weather_code[0], true);
+      const chuva = d.precipitation_probability_max ? (d.precipitation_probability_max[0] ?? 0) : 0;
+      const extra = chuva >= 40 ? ` · ${chuva}% de chuva` : "";
+      sendNotify(`${info.icon} Tempo hoje em ${local}`, `${info.desc}. Mín ${tmin}° / máx ${tmax}°${extra}.`, "tb-resumo");
+      marcarNotificado(key);
+    }
+  }
+}
 
 // ---------- tema (segue o sistema por padrão) ----------
 const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -224,6 +338,7 @@ async function loadWeather(lat, lon, name, region) {
     });
     const data = await (await fetch(`${FORECAST_URL}?${params}`)).json();
     render(data, name, region);
+    maybeNotifyWeather(data, name);
     loadAqi(lat, lon);
     initRadar(lat, lon);
     loadAlerts(lat, lon);
@@ -370,6 +485,18 @@ async function loadAlerts(lat, lon) {
       els.alerts.appendChild(div);
     });
     els.alertsSec.hidden = false;
+
+    // Notifica o alerta mais grave do INMET (uma vez por dia por alerta).
+    if (notifyEnabled() && avisos[0]) {
+      const a = avisos[0];
+      const key = "alerta-" + (a.descricao || "") + "-" + (a.severidade || "");
+      if (!notifiedToday(key)) {
+        const risco = (a.riscos && a.riscos[0]) ? a.riscos[0] : "";
+        sendNotify(`⚠️ ${a.descricao}${a.severidade ? " · " + a.severidade : ""}`,
+          risco || "Alerta meteorológico ativo para a sua região (INMET).", "tb-alerta");
+        marcarNotificado(key);
+      }
+    }
   } catch { /* função indisponível (ex.: host sem Netlify) — ignora */ }
 }
 
@@ -735,6 +862,62 @@ async function shareCard() {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+// ---------- dica do dia ----------
+const DICAS = [
+  "Use protetor solar mesmo em dias nublados — até 80% dos raios UV atravessam as nuvens.",
+  "Beba água ao longo do dia: a sede já é um sinal de que o corpo começou a desidratar.",
+  "Em tempestade com raios, evite áreas abertas, árvores isoladas e fique longe de objetos metálicos.",
+  "Guarde um guarda-chuva na mochila nos meses de verão — pancadas de chuva aparecem rápido.",
+  "Antes de viajar, confira a previsão do destino e do trajeto, não só da sua cidade.",
+  "Em ondas de calor, evite exercícios ao ar livre entre 10h e 16h, quando o sol é mais forte.",
+  "Vento forte + chuva derruba galhos: estacione o carro longe de árvores em dias de tempestade.",
+  "Umidade muito baixa (abaixo de 30%)? Umidifique o ambiente e hidrate as narinas com soro.",
+  "Roupas claras e leves refletem o calor e ajudam a manter o corpo mais fresco no calor.",
+  "Céu muito limpo à noite costuma deixar o amanhecer mais frio — vale um agasalho leve.",
+  "Dirigindo na chuva: reduza a velocidade e aumente a distância do carro da frente.",
+  "Protetor solar deve ser reaplicado a cada 2 horas, e após suar muito ou se molhar.",
+  "Alagamentos: nunca atravesse ruas com água corrente — 30 cm já podem arrastar um carro.",
+  "Aproveite dias de céu limpo e vento calmo para observar as estrelas longe das luzes da cidade.",
+];
+function renderTip() {
+  const day = Math.floor(Date.now() / 86400000);
+  els.tipText.textContent = DICAS[day % DICAS.length];
+}
+
+// ---------- notícias do tempo ----------
+async function loadNews() {
+  els.news.innerHTML = '<div class="news-loading">Carregando notícias…</div>';
+  els.newsSec.hidden = false;
+  try {
+    const r = await fetch(NOTICIAS_URL);
+    if (!r.ok) throw 0;
+    const d = await r.json();
+    const list = d.noticias || [];
+    if (!list.length) { els.newsSec.hidden = true; return; }
+    els.news.innerHTML = list.map((n) => {
+      const quando = tempoRelativo(n.pubDate);
+      const meta = [n.source, quando].filter(Boolean).join(" · ");
+      return `<a class="news-item" href="${n.link}" target="_blank" rel="noopener">
+        <div class="news-title">${escapeHtml(n.title)}</div>
+        <div class="news-meta"><span class="news-src">${escapeHtml(n.source || "")}</span><span>${quando}</span></div>
+      </a>`;
+    }).join("");
+  } catch {
+    els.newsSec.hidden = true; // função indisponível (ex.: host sem Netlify)
+  }
+}
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+function tempoRelativo(iso) {
+  const d = new Date(iso);
+  if (isNaN(d)) return "";
+  const diff = (Date.now() - d.getTime()) / 1000;
+  if (diff < 3600) return `${Math.max(1, Math.round(diff / 60))} min atrás`;
+  if (diff < 86400) return `${Math.round(diff / 3600)} h atrás`;
+  return `${Math.round(diff / 86400)} d atrás`;
+}
+
 function showError(msg) {
   if (!msg) { els.error.hidden = true; els.error.textContent = ""; return; }
   els.error.hidden = false;
@@ -743,7 +926,10 @@ function showError(msg) {
 
 // ---------- início ----------
 initTheme();
+updateNotifyBtn();
 renderFavs();
+renderTip();
+loadNews();
 (function restoreLast() {
   try {
     const last = JSON.parse(localStorage.getItem("tb-last") || "null");

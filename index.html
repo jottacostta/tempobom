@@ -33,6 +33,7 @@
       </div>
       <div class="topbar-actions">
         <button id="installBtn" class="install-btn" hidden>⬇ Instalar app</button>
+        <button id="notifyBtn" class="icon-btn" title="Ativar alertas e notificações" aria-label="Ativar notificações" hidden>🔔</button>
         <button id="themeBtn" class="icon-btn" title="Alternar tema" aria-label="Alternar tema">🌙</button>
       </div>
     </header>
@@ -159,6 +160,19 @@
         </div>
         <div id="map" class="map"></div>
         <p class="muted small radar-legend">Azul = chuva fraca · amarelo/vermelho = chuva forte</p>
+      </section>
+
+      <section id="tipSec" class="card tip">
+        <div class="tip-ico">💡</div>
+        <div>
+          <h2 class="tip-title">Dica do dia</h2>
+          <p id="tipText" class="tip-text">—</p>
+        </div>
+      </section>
+
+      <section id="newsSec" class="card" hidden>
+        <h2 class="section-title">Notícias do tempo</h2>
+        <div id="news" class="news"></div>
       </section>
 
       <div id="error" class="error" hidden></div>

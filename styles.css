@@ -63,6 +63,7 @@ body {
 }
 .icon-btn:hover { transform: translateY(-1px); }
 .icon-btn:active { transform: translateY(0); }
+.icon-btn.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
 
 .topbar-actions { display: flex; align-items: center; gap: 8px; }
 .install-btn {
@@ -138,10 +139,28 @@ body {
 
 .placeholder {
   text-align: center;
-  padding: 60px 20px;
+  padding: 24px 20px 10px;
   color: var(--muted);
 }
-.placeholder-emoji { font-size: 56px; margin-bottom: 12px; }
+.placeholder-emoji { font-size: 48px; margin-bottom: 8px; }
+
+/* Dica do dia */
+.tip { display: flex; gap: 14px; align-items: flex-start; }
+.tip-ico { font-size: 28px; line-height: 1; }
+.tip-title { font-size: 13px; color: var(--muted); font-weight: 600; margin-bottom: 4px; }
+.tip-text { font-size: 15px; font-weight: 500; }
+
+/* Notícias */
+.news { display: flex; flex-direction: column; }
+.news-item {
+  display: block; padding: 12px 0; border-bottom: 1px solid var(--line);
+  color: var(--text); text-decoration: none;
+}
+.news-item:last-child { border-bottom: none; }
+.news-title { font-weight: 600; font-size: 14px; line-height: 1.35; }
+.news-meta { color: var(--muted); font-size: 12px; margin-top: 4px; display: flex; gap: 8px; }
+.news-src { color: var(--accent); }
+.news-loading { color: var(--muted); font-size: 14px; padding: 6px 0; }
 
 .current-head { display: flex; justify-content: space-between; align-items: flex-start; }
 .place { font-size: 22px; font-weight: 700; }

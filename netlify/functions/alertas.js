@@ -71,11 +71,24 @@ exports.handler = async (event) => {
       .filter((a) => pointInGeometry(lon, lat, a.poligono))
       .map(normalizar);
 
-    // ordena por severidade (id maior = mais grave) quando disponível
+    // Junta avisos repetidos (mesmo tipo/severidade/risco em dias diferentes) num só,
+    // somando o período — evita 3 cards idênticos para 05, 06 e 07/12.
+    const grupos = {};
+    for (const a of relevantes) {
+      const key = `${a.descricao}|${a.severidade}|${(a.riscos[0] || "").slice(0, 80)}`;
+      if (!grupos[key]) { grupos[key] = { ...a }; }
+      else {
+        const g = grupos[key];
+        if (a.inicio && (!g.inicio || a.inicio < g.inicio)) g.inicio = a.inicio;
+        if (a.fim && (!g.fim || a.fim > g.fim)) g.fim = a.fim;
+      }
+    }
+    const avisos = Object.values(grupos);
+
     return {
       statusCode: 200,
       headers: { ...CORS, "Cache-Control": "public, max-age=600" },
-      body: JSON.stringify({ total: relevantes.length, avisos: relevantes }),
+      body: JSON.stringify({ total: avisos.length, avisos }),
     };
   } catch (e) {
     return { statusCode: 502, headers: CORS, body: JSON.stringify({ erro: "Falha ao consultar o INMET", detalhe: String(e) }) };
