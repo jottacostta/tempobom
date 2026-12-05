@@ -1107,6 +1107,14 @@ async function loadRanking() {
     els.rankHot.innerHTML = hot.map(rankRow).join("");
     els.rankCold.innerHTML = cold.map(rankRow).join("");
     els.rankSec.hidden = false;
+    // mede depois do layout/fontes p/ ligar o letreiro só onde precisa
+    requestAnimationFrame(() => setTimeout(aplicarLetreiro, 80));
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setTimeout(aplicarLetreiro, 30));
+    if (!loadRanking._resize) { // re-mede ao girar a tela / mudar largura
+      loadRanking._resize = true;
+      let t = null;
+      window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(aplicarLetreiro, 200); });
+    }
   } catch {
     els.rankSec.hidden = true; // API indisponível — some sem quebrar o resto
   }
@@ -1115,9 +1123,25 @@ function rankRow(c) {
   const nome = escapeHtml(c.cidade || "");
   const uf = escapeHtml(c.uf || "");
   return `<div class="rank-row">
-    <span class="rank-city">${nome} <small>${uf}</small></span>
+    <span class="rank-city"><span class="rank-city-inner">${nome} <small>${uf}</small></span></span>
     <span class="rank-temp">${Math.round(c.temperatura)}°</span>
   </div>`;
+}
+
+// Liga o "letreiro" apenas nos nomes que não cabem (deslizam p/ revelar o resto).
+function aplicarLetreiro() {
+  document.querySelectorAll(".rank-city-inner").forEach((inner) => {
+    const pai = inner.parentElement;
+    const excesso = inner.scrollWidth - pai.clientWidth;
+    if (excesso > 2) {
+      inner.style.setProperty("--shift", `-${excesso + 6}px`);
+      inner.style.animationDuration = Math.min(11, Math.max(4, excesso / 28 + 3)).toFixed(1) + "s";
+      inner.classList.add("marquee");
+    } else {
+      inner.classList.remove("marquee");
+      inner.style.removeProperty("--shift");
+    }
+  });
 }
 
 function showError(msg) {
