@@ -81,12 +81,13 @@ body {
 
 /* Ranking de temperaturas do Brasil */
 .rank { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.rank-col { min-width: 0; }
 .rank-head { font-weight: 700; font-size: 14px; margin-bottom: 8px; }
 .rank-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .rank-row:last-child { border-bottom: none; }
-.rank-city { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-city { flex: 1; min-width: 0; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rank-city small { color: var(--muted); font-size: 12px; }
-.rank-temp { font-weight: 700; font-size: 15px; white-space: nowrap; }
+.rank-temp { flex: none; font-weight: 700; font-size: 15px; white-space: nowrap; }
 .rank-credit { margin: 10px 0 0; }
 .sug-cap { color: var(--accent); }
 
