@@ -3,6 +3,10 @@
   publish = "."
   functions = "netlify/functions"
 
+# Resumo/alertas diários via push — 10:00 UTC (07:00 no horário de Brasília).
+[functions."push-cron"]
+  schedule = "0 10 * * *"
+
 # Cache curto do HTML para sempre pegar a versão nova; assets podem cachear mais.
 [[headers]]
   for = "/*.html"

@@ -112,14 +112,17 @@ els.installBtn.addEventListener("click", async () => {
 })();
 
 // ---------- notificações (alertas e resumo do tempo) ----------
-// Funciona sem servidor: as notificações são geradas pelo próprio app ao abrir/
-// atualizar a previsão do local salvo (alertas do INMET, chuva a caminho e
-// resumo diário). Precisa de permissão do usuário (gesto no botão 🔔).
+// Em segundo plano via Web Push: o usuário ativa no botão 🔔, o app se inscreve
+// no push do navegador e um servidor agendado (Netlify) envia o resumo do dia e
+// alertas do INMET mesmo com o app fechado. Quando o app está aberto, também
+// mostra avisos imediatos (chuva a caminho / alerta ativo).
 const NOTIFY_ON = "tb-notify";        // "1" quando o usuário ativou
 const NOTIFY_LAST = "tb-notify-last"; // controle para não repetir no mesmo dia
+const VAPID_PUBLIC = "BOGY0OEo3IAOREaXkiA23d8Dlw9uClz7gVLg6-WQ7ljCBZC0Gz7-HOrthvQgYR5YKs0fvLQVUKiwjNhFit6Cpso";
+const SUBSCRIBE_URL = "https://tempobom.netlify.app/.netlify/functions/subscribe";
 
 function notifySupported() {
-  return "Notification" in window && window.isSecureContext;
+  return "Notification" in window && "serviceWorker" in navigator && window.isSecureContext;
 }
 function notifyEnabled() {
   try { return localStorage.getItem(NOTIFY_ON) === "1" && Notification.permission === "granted"; }
@@ -133,35 +136,114 @@ function updateNotifyBtn() {
   els.notifyBtn.classList.toggle("on", on);
   els.notifyBtn.title = on ? "Notificações ativadas (toque para desligar)" : "Ativar alertas e notificações";
 }
+
+// Mensagem flutuante (feedback visível ao ativar/desativar).
+let toastTimer = null;
+function notifyToast(msg, tipo) {
+  let t = document.getElementById("tbToast");
+  if (!t) { t = document.createElement("div"); t.id = "tbToast"; t.className = "toast"; document.body.appendChild(t); }
+  t.textContent = msg;
+  t.className = "toast show" + (tipo === "erro" ? " erro" : tipo === "ok" ? " ok" : "");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = "toast"; }, 6500);
+}
+
+function urlB64ToUint8Array(base64) {
+  const pad = "=".repeat((4 - (base64.length % 4)) % 4);
+  const b64 = (base64 + pad).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(b64);
+  const arr = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+  return arr;
+}
+
+// Inscreve no push e envia a inscrição + local para o servidor.
+async function pushSubscribe() {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlB64ToUint8Array(VAPID_PUBLIC),
+    });
+  }
+  await enviarInscricao(sub);
+  return sub;
+}
+async function enviarInscricao(sub) {
+  const loc = currentLoc ? { lat: currentLoc.lat, lon: currentLoc.lon, name: currentLoc.name } : null;
+  await fetch(SUBSCRIBE_URL, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ subscription: sub, loc }),
+  });
+}
+// Atualiza o local no servidor quando o usuário troca de cidade.
+async function syncPushLocation() {
+  if (!notifyEnabled()) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) await enviarInscricao(sub);
+  } catch {}
+}
+
 els.notifyBtn.addEventListener("click", async () => {
-  if (!notifySupported()) return;
-  if (notifyEnabled()) {               // já ativo -> desliga
-    try { localStorage.setItem(NOTIFY_ON, "0"); } catch {}
-    updateNotifyBtn();
+  if (!notifySupported()) {
+    notifyToast("Este navegador não suporta notificações. Tente instalar o app (⬇) ou use o Chrome.", "erro");
     return;
   }
-  let perm = Notification.permission;
-  if (perm !== "granted") { try { perm = await Notification.requestPermission(); } catch {} }
-  if (perm === "granted") {
-    try { localStorage.setItem(NOTIFY_ON, "1"); } catch {}
+  // já ativo -> desliga (remove inscrição do servidor)
+  if (notifyEnabled()) {
+    try { localStorage.setItem(NOTIFY_ON, "0"); } catch {}
     updateNotifyBtn();
-    sendNotify("🔔 Notificações ativadas", "Vamos te avisar sobre alertas de tempo severo, chuva a caminho e o resumo do dia para o seu local salvo.", "tb-welcome");
-    if (currentData && currentLoc) maybeNotifyWeather(currentData, currentLoc.name);
-  } else if (perm === "denied") {
-    showError("As notificações estão bloqueadas nas configurações do navegador para este site. Permita-as para receber os avisos.");
-    setTimeout(() => showError(null), 6000);
+    notifyToast("Notificações desativadas.", "ok");
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        await fetch(SUBSCRIBE_URL, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+        await sub.unsubscribe();
+      }
+    } catch {}
+    return;
   }
+
+  // pede permissão (precisa do gesto do clique)
+  let perm = Notification.permission;
+  if (perm === "denied") {
+    notifyToast("As notificações estão bloqueadas para este site. Toque no cadeado 🔒 na barra do navegador → Permissões → Notificações → Permitir.", "erro");
+    return;
+  }
+  notifyToast("Pedindo permissão…");
+  try { perm = await Notification.requestPermission(); } catch {}
+  if (perm !== "granted") {
+    notifyToast(perm === "denied"
+      ? "Permissão negada. Para ativar depois, toque no cadeado 🔒 → Notificações → Permitir."
+      : "Permissão não concedida. Toque no sino de novo para tentar.", "erro");
+    return;
+  }
+
+  try { localStorage.setItem(NOTIFY_ON, "1"); } catch {}
+  updateNotifyBtn();
+  // inscreve no push em segundo plano
+  try {
+    await pushSubscribe();
+    notifyToast("Notificações ativadas! Você receberá alertas e o resumo do dia.", "ok");
+    sendNotify("🔔 Tudo pronto!", "Você será avisado sobre alertas de tempo severo, chuva a caminho e o resumo diário — mesmo com o app fechado.", "tb-welcome");
+  } catch (e) {
+    // sem push (ex.: iOS fora do modo instalado): mantém avisos com o app aberto
+    notifyToast("Avisos ativados enquanto o app estiver aberto. Para receber com o app fechado, instale o app (⬇).", "ok");
+  }
+  if (currentData && currentLoc) maybeNotifyWeather(currentData, currentLoc.name);
 });
 
-// Mostra uma notificação. Usa o Service Worker quando possível (melhor no celular).
+// Mostra uma notificação local (usada quando o app está aberto).
 async function sendNotify(title, body, tag) {
   if (!notifyEnabled()) return;
   const opts = { body, tag, icon: "icon-192.png", badge: "icon-192.png", lang: "pt-BR", renotify: true };
   try {
-    if ("serviceWorker" in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg && reg.showNotification) { await reg.showNotification(title, opts); return; }
-    }
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (reg && reg.showNotification) { await reg.showNotification(title, opts); return; }
     new Notification(title, opts);
   } catch { try { new Notification(title, opts); } catch {} }
 }
@@ -339,6 +421,7 @@ async function loadWeather(lat, lon, name, region) {
     const data = await (await fetch(`${FORECAST_URL}?${params}`)).json();
     render(data, name, region);
     maybeNotifyWeather(data, name);
+    syncPushLocation();
     loadAqi(lat, lon);
     initRadar(lat, lon);
     loadAlerts(lat, lon);

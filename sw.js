@@ -1,5 +1,5 @@
 // Service Worker do Tempo Bom — cache do "shell" para abrir offline.
-const CACHE = "tempobom-v4";
+const CACHE = "tempobom-v5";
 const SHELL = ["./", "./index.html", "./styles.css", "./app.js", "./manifest.json",
   "./icon.svg", "./icon-192.png", "./icon-512.png", "./icon-512-maskable.png", "./apple-touch-icon.png"];
 
@@ -11,6 +11,33 @@ self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
+  );
+});
+
+// Push recebido do servidor: mostra a notificação.
+self.addEventListener("push", (e) => {
+  let d = { title: "Tempo Bom", body: "Novidade sobre o tempo.", tag: "tb", url: "./" };
+  try { if (e.data) d = Object.assign(d, e.data.json()); } catch { if (e.data) d.body = e.data.text(); }
+  e.waitUntil(self.registration.showNotification(d.title, {
+    body: d.body,
+    tag: d.tag,
+    renotify: true,
+    icon: "./icon-192.png",
+    badge: "./icon-192.png",
+    lang: "pt-BR",
+    data: { url: d.url || "./" },
+  }));
+});
+
+// Clique na notificação: foca uma aba aberta ou abre o app.
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = (e.notification.data && e.notification.data.url) || "./";
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cls) => {
+      for (const c of cls) { if ("focus" in c) return c.focus(); }
+      if (self.clients.openWindow) return self.clients.openWindow(url);
+    })
   );
 });
 
