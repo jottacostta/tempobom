@@ -9,6 +9,9 @@ const RAINVIEWER_URL = "https://api.rainviewer.com/public/weather-maps.json";
 // Netlify Function (proxy do INMET). Absoluta p/ funcionar mesmo fora do Netlify.
 const ALERTAS_URL = "https://tempobom.netlify.app/.netlify/functions/alertas";
 const NOTICIAS_URL = "https://tempobom.netlify.app/.netlify/functions/noticias";
+// API pública do RadarMeteorológico (grátis, CORS liberado): ranking de
+// temperaturas, base de municípios (IBGE) e alertas do INMET (fallback).
+const RADAR_BASE = "https://radarmeteorologico.com.br/api/v1";
 
 // Mapeamento dos códigos WMO -> { descrição, emoji dia, emoji noite }
 const WMO = {
@@ -72,6 +75,7 @@ const els = {
   uvSec: $("uvSec"), uvNow: $("uvNow"), uvPeak: $("uvPeak"), uvBars: $("uvBars"), uvDays: $("uvDays"),
   activitiesSec: $("activitiesSec"), activities: $("activities"),
   tipText: $("tipText"), newsSec: $("newsSec"), news: $("news"),
+  rankSec: $("rankSec"), rankHot: $("rankHot"), rankCold: $("rankCold"),
 };
 
 // estado da localização/dados atualmente exibidos (para salvar e compartilhar)
@@ -345,10 +349,34 @@ els.input.addEventListener("input", () => {
 
 async function fetchSuggestions(q) {
   try {
-    const url = `${GEO_URL}?name=${encodeURIComponent(q)}&count=6&language=pt&format=json`;
-    const res = await fetch(url);
-    const data = await res.json();
-    renderSuggestions(data.results || []);
+    // Busca em paralelo: municípios BR (RadarMeteorológico, com IBGE) + global (Open-Meteo).
+    const [br, mundo] = await Promise.all([
+      fetch(`${RADAR_BASE}/cidades?q=${encodeURIComponent(q)}`).then((r) => r.ok ? r.json() : null).catch(() => null),
+      fetch(`${GEO_URL}?name=${encodeURIComponent(q)}&count=6&language=pt&format=json`).then((r) => r.json()).catch(() => null),
+    ]);
+
+    const lista = [];
+    const vistos = new Set();   // chave genérica nome|uf
+    const nomesBR = new Set();  // nomes de municípios já vindos do Radar (p/ evitar duplicar com BR do Open-Meteo)
+    // 1) Municípios brasileiros primeiro (têm IBGE -> alertas precisos)
+    (br && br.cidades || []).slice(0, 6).forEach((c) => {
+      const nome = (c.nome || "").toLowerCase();
+      const chave = `${nome}|${c.uf}`;
+      if (vistos.has(chave)) return; vistos.add(chave); nomesBR.add(nome);
+      lista.push({ name: c.nome, lat: c.latitude, lon: c.longitude,
+        region: `${c.uf}, Brasil`, ibge: c.ibge, capital: !!c.capital });
+    });
+    // 2) Completa com resultados globais (não-BR ou que faltaram)
+    (mundo && mundo.results || []).forEach((p) => {
+      const nome = (p.name || "").toLowerCase();
+      const chave = `${nome}|${p.admin1 || ""}`;
+      if (p.country_code === "BR" && nomesBR.has(nome)) return; // já listado pelo Radar
+      if (vistos.has(chave)) return; vistos.add(chave);
+      lista.push({ name: p.name, lat: p.latitude, lon: p.longitude,
+        region: [p.admin1, p.country].filter(Boolean).join(", "), ibge: null, capital: false });
+    });
+
+    renderSuggestions(lista.slice(0, 7));
   } catch { hideSuggestions(); }
 }
 
@@ -357,12 +385,12 @@ function renderSuggestions(list) {
   els.sug.innerHTML = "";
   list.forEach((p) => {
     const li = document.createElement("li");
-    const region = [p.admin1, p.country].filter(Boolean).join(", ");
-    li.innerHTML = `<div>${p.name}</div><div class="sug-sub">${region}</div>`;
+    const cap = p.capital ? ' <span class="sug-cap">★</span>' : "";
+    li.innerHTML = `<div>${escapeHtml(p.name)}${cap}</div><div class="sug-sub">${escapeHtml(p.region)}</div>`;
     li.addEventListener("click", () => {
       hideSuggestions();
       els.input.value = p.name;
-      loadWeather(p.latitude, p.longitude, p.name, region);
+      loadWeather(p.lat, p.lon, p.name, p.region, p.ibge);
     });
     els.sug.appendChild(li);
   });
@@ -379,6 +407,15 @@ els.form.addEventListener("submit", async (e) => {
   if (!q) return;
   hideSuggestions();
   try {
+    // 1) Tenta municípios brasileiros (RadarMeteorológico, com IBGE)
+    try {
+      const rb = await fetch(`${RADAR_BASE}/cidades?q=${encodeURIComponent(q)}`);
+      if (rb.ok) {
+        const c = ((await rb.json()).cidades || [])[0];
+        if (c) { loadWeather(c.latitude, c.longitude, c.nome, `${c.uf}, Brasil`, c.ibge); return; }
+      }
+    } catch { /* cai no Open-Meteo */ }
+    // 2) Fallback global (Open-Meteo)
     const url = `${GEO_URL}?name=${encodeURIComponent(q)}&count=1&language=pt&format=json`;
     const data = await (await fetch(url)).json();
     const p = (data.results || [])[0];
@@ -405,11 +442,11 @@ els.geoBtn.addEventListener("click", () => {
 });
 
 // ---------- carregar previsão ----------
-async function loadWeather(lat, lon, name, region) {
+async function loadWeather(lat, lon, name, region, ibge) {
   showError(null);
   els.content.classList.add("loading");
   try {
-    currentLoc = { lat: +lat, lon: +lon, name, region };
+    currentLoc = { lat: +lat, lon: +lon, name, region, ibge: ibge || null };
     const params = new URLSearchParams({
       latitude: lat, longitude: lon,
       current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure,cloud_cover,wind_direction_10m",
@@ -425,7 +462,7 @@ async function loadWeather(lat, lon, name, region) {
     loadAqi(lat, lon);
     initRadar(lat, lon);
     loadAlerts(lat, lon);
-    try { localStorage.setItem("tb-last", JSON.stringify({ lat, lon, name, region })); } catch {}
+    try { localStorage.setItem("tb-last", JSON.stringify({ lat, lon, name, region, ibge: ibge || null })); } catch {}
   } catch {
     showError("Não foi possível carregar a previsão. Verifique sua conexão.");
   } finally {
@@ -542,45 +579,103 @@ function textoData(iso) {
 async function loadAlerts(lat, lon) {
   els.alertsSec.hidden = true;
   els.alerts.innerHTML = "";
+
+  // 1) Principal: nossa função (INMET oficial, filtro ponto-em-polígono — mais preciso).
+  let avisos = null; // null = falhou; [] = ok, sem avisos
   try {
     const r = await fetch(`${ALERTAS_URL}?lat=${lat}&lon=${lon}`);
-    if (!r.ok) return;
-    const d = await r.json();
-    const avisos = d.avisos || [];
-    if (!avisos.length) return;
+    if (r.ok) avisos = (await r.json()).avisos || [];
+  } catch { /* cai no fallback */ }
 
-    avisos.forEach((a) => {
-      const div = document.createElement("div");
-      div.className = "alert";
-      div.style.setProperty("--alert-c", a.cor || "#f59e0b");
+  // 2) Fallback: RadarMeteorológico (quando a função própria está indisponível).
+  if (avisos === null) avisos = await alertasRadar(lat, lon);
+
+  if (!avisos || !avisos.length) return;
+  renderAlerts(avisos);
+}
+
+function renderAlerts(avisos) {
+  els.alerts.innerHTML = "";
+  avisos.forEach((a) => {
+    const div = document.createElement("div");
+    div.className = "alert";
+    div.style.setProperty("--alert-c", a.cor || "#f59e0b");
+    const risco = (a.riscos && a.riscos[0]) ? a.riscos[0] : "";
+    const instr = (a.instrucoes && a.instrucoes[0]) ? a.instrucoes[0] : "";
+    const periodo = [textoData(a.inicio), textoData(a.fim)].filter(Boolean).join(" até ");
+    div.innerHTML = `
+      <div class="alert-top">
+        <span class="alert-ico">⚠️</span>
+        <span class="alert-title">${a.descricao}</span>
+        ${a.severidade ? `<span class="alert-sev">${a.severidade}</span>` : ""}
+      </div>
+      ${periodo ? `<div class="alert-when">${periodo}</div>` : ""}
+      ${risco ? `<div class="alert-risk">${risco}</div>` : ""}
+      ${instr ? `<details><summary>O que fazer</summary><p>${instr}</p></details>` : ""}`;
+    els.alerts.appendChild(div);
+  });
+  els.alertsSec.hidden = false;
+
+  // Notifica o alerta mais grave (uma vez por dia por alerta).
+  if (notifyEnabled() && avisos[0]) {
+    const a = avisos[0];
+    const key = "alerta-" + (a.descricao || "") + "-" + (a.severidade || "");
+    if (!notifiedToday(key)) {
       const risco = (a.riscos && a.riscos[0]) ? a.riscos[0] : "";
-      const instr = (a.instrucoes && a.instrucoes[0]) ? a.instrucoes[0] : "";
-      const periodo = [textoData(a.inicio), textoData(a.fim)].filter(Boolean).join(" até ");
-      div.innerHTML = `
-        <div class="alert-top">
-          <span class="alert-ico">⚠️</span>
-          <span class="alert-title">${a.descricao}</span>
-          ${a.severidade ? `<span class="alert-sev">${a.severidade}</span>` : ""}
-        </div>
-        ${periodo ? `<div class="alert-when">${periodo}</div>` : ""}
-        ${risco ? `<div class="alert-risk">${risco}</div>` : ""}
-        ${instr ? `<details><summary>O que fazer</summary><p>${instr}</p></details>` : ""}`;
-      els.alerts.appendChild(div);
-    });
-    els.alertsSec.hidden = false;
+      sendNotify(`⚠️ ${a.descricao}${a.severidade ? " · " + a.severidade : ""}`,
+        risco || "Alerta meteorológico ativo para a sua região (INMET).", "tb-alerta");
+      marcarNotificado(key);
+    }
+  }
+}
 
-    // Notifica o alerta mais grave do INMET (uma vez por dia por alerta).
-    if (notifyEnabled() && avisos[0]) {
-      const a = avisos[0];
-      const key = "alerta-" + (a.descricao || "") + "-" + (a.severidade || "");
-      if (!notifiedToday(key)) {
-        const risco = (a.riscos && a.riscos[0]) ? a.riscos[0] : "";
-        sendNotify(`⚠️ ${a.descricao}${a.severidade ? " · " + a.severidade : ""}`,
-          risco || "Alerta meteorológico ativo para a sua região (INMET).", "tb-alerta");
-        marcarNotificado(key);
+// Fallback de alertas via RadarMeteorológico, filtrando pelo IBGE do município.
+const UF_POR_COD = { "11": "RO", "12": "AC", "13": "AM", "14": "RR", "15": "PA", "16": "AP", "17": "TO", "21": "MA", "22": "PI", "23": "CE", "24": "RN", "25": "PB", "26": "PE", "27": "AL", "28": "SE", "29": "BA", "31": "MG", "32": "ES", "33": "RJ", "35": "SP", "41": "PR", "42": "SC", "43": "RS", "50": "MS", "51": "MT", "52": "GO", "53": "DF" };
+function corNivel(n) { return n >= 3 ? "#FF0000" : n >= 2 ? "#FFA500" : "#FFFE00"; }
+function mapRadarAlerta(a) {
+  return {
+    descricao: a.evento || "Aviso meteorológico", severidade: a.severidade || "",
+    cor: corNivel(a.nivel || 1), inicio: a.inicio || null, fim: a.fim || null,
+    riscos: a.riscos || [], instrucoes: a.instrucoes || [],
+  };
+}
+async function alertasRadar(lat, lon) {
+  try {
+    let ibge = currentLoc && currentLoc.ibge;
+    let uf = null;
+    if (!ibge && currentLoc && currentLoc.name) {
+      // resolve o IBGE pelo nome, escolhendo o município mais próximo das coordenadas
+      const rc = await fetch(`${RADAR_BASE}/cidades?q=${encodeURIComponent(currentLoc.name)}`);
+      if (rc.ok) {
+        const cs = (await rc.json()).cidades || [];
+        let melhor = null, dist = Infinity;
+        for (const c of cs) {
+          const dx = (c.latitude - lat), dy = (c.longitude - lon), d = dx * dx + dy * dy;
+          if (d < dist) { dist = d; melhor = c; }
+        }
+        if (melhor) { ibge = melhor.ibge; uf = melhor.uf; }
       }
     }
-  } catch { /* função indisponível (ex.: host sem Netlify) — ignora */ }
+    if (!ibge) return [];
+    if (!uf) uf = UF_POR_COD[String(ibge).slice(0, 2)] || null;
+    const r = await fetch(`${RADAR_BASE}/alertas${uf ? `?uf=${uf}` : ""}`);
+    if (!r.ok) return [];
+    const todos = (await r.json()).alertas || [];
+    const meus = todos.filter((a) => (a.geocodes || []).includes(Number(ibge))).map(mapRadarAlerta);
+
+    // Junta avisos idênticos (mesmo evento/severidade) somando o período.
+    const grupos = {};
+    for (const a of meus) {
+      const k = `${a.descricao}|${a.severidade}`;
+      if (!grupos[k]) grupos[k] = { ...a };
+      else {
+        const g = grupos[k];
+        if (a.inicio && (!g.inicio || a.inicio < g.inicio)) g.inicio = a.inicio;
+        if (a.fim && (!g.fim || a.fim > g.fim)) g.fim = a.fim;
+      }
+    }
+    return Object.values(grupos);
+  } catch { return []; }
 }
 
 // ---------- qualidade do ar ----------
@@ -1001,6 +1096,30 @@ function tempoRelativo(iso) {
   return `${Math.round(diff / 86400)} d atrás`;
 }
 
+// ---------- ranking de temperaturas do Brasil (RadarMeteorológico) ----------
+async function loadRanking() {
+  try {
+    const r = await fetch(`${RADAR_BASE}/temperaturas?limite=5`);
+    if (!r.ok) throw 0;
+    const d = await r.json();
+    const hot = d.mais_quentes || [], cold = d.mais_frias || [];
+    if (!hot.length && !cold.length) { els.rankSec.hidden = true; return; }
+    els.rankHot.innerHTML = hot.map(rankRow).join("");
+    els.rankCold.innerHTML = cold.map(rankRow).join("");
+    els.rankSec.hidden = false;
+  } catch {
+    els.rankSec.hidden = true; // API indisponível — some sem quebrar o resto
+  }
+}
+function rankRow(c) {
+  const nome = escapeHtml(c.cidade || "");
+  const uf = escapeHtml(c.uf || "");
+  return `<div class="rank-row">
+    <span class="rank-city">${nome} <small>${uf}</small></span>
+    <span class="rank-temp">${Math.round(c.temperatura)}°</span>
+  </div>`;
+}
+
 function showError(msg) {
   if (!msg) { els.error.hidden = true; els.error.textContent = ""; return; }
   els.error.hidden = false;
@@ -1013,9 +1132,10 @@ updateNotifyBtn();
 renderFavs();
 renderTip();
 loadNews();
+loadRanking();
 (function restoreLast() {
   try {
     const last = JSON.parse(localStorage.getItem("tb-last") || "null");
-    if (last) { els.input.value = last.name !== "Minha localização" ? last.name : ""; loadWeather(last.lat, last.lon, last.name, last.region); }
+    if (last) { els.input.value = last.name !== "Minha localização" ? last.name : ""; loadWeather(last.lat, last.lon, last.name, last.region, last.ibge); }
   } catch {}
 })();
