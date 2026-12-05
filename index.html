@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b1120" />
   <title>Tempo Bom — Previsão do tempo grátis</title>
-  <meta name="description" content="Previsão do tempo gratuita, sem anúncios: clima atual, próximas horas, 7 dias, radar e alertas." />
+  <meta name="description" content="Previsão do tempo gratuita, sem anúncios: clima atual, por hora, 14 dias, radar, UV, qualidade do ar e alertas." />
   <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <link rel="icon" href="icon-192.png" sizes="192x192" type="image/png" />
@@ -50,154 +50,221 @@
 
     <div id="favsBar" class="favs" hidden></div>
 
+    <!-- Resumo compacto de alerta ativo (global). Toque leva à área Alertas. -->
+    <button id="alertSummary" class="alert-summary" type="button" hidden>
+      <span class="as-ico">⚠️</span>
+      <span class="as-text">
+        <span id="asTitle" class="as-title">—</span>
+        <span id="asSub" class="as-sub"></span>
+      </span>
+      <span class="as-chev" aria-hidden="true">›</span>
+    </button>
+
     <main id="content" class="content">
-      <div id="placeholder" class="placeholder">
-        <div class="placeholder-emoji">🌤️</div>
-        <p>Busque uma cidade ou toque em 📍 para ver a previsão.</p>
-      </div>
+      <h2 id="viewTitle" class="view-title" aria-live="polite"></h2>
 
-      <section id="alertsSec" hidden>
-        <div id="alerts" class="alerts"></div>
+      <!-- INÍCIO -->
+      <section class="view" data-view="home" id="view-home">
+        <div id="placeholder" class="placeholder">
+          <div class="placeholder-emoji">🌤️</div>
+          <p>Busque uma cidade ou toque em 📍 para ver a previsão.</p>
+        </div>
+
+        <section id="current" class="current card" hidden>
+          <div class="current-head">
+            <div>
+              <h1 id="place" class="place">—</h1>
+              <p id="updated" class="muted small"></p>
+            </div>
+            <div class="current-actions">
+              <button id="saveBtn" class="mini-btn" title="Salvar local">☆</button>
+              <button id="shareBtn" class="mini-btn" title="Compartilhar">📤</button>
+              <div id="currentIcon" class="current-icon" aria-hidden="true">·</div>
+            </div>
+          </div>
+          <div class="current-main">
+            <div class="temp-big"><span id="temp">--</span><span class="deg">°</span></div>
+            <div class="current-desc">
+              <p id="desc" class="desc">—</p>
+              <p id="feels" class="muted small"></p>
+            </div>
+          </div>
+          <div class="metrics">
+            <div class="metric"><span class="metric-ico">💧</span><span id="humidity">--%</span><small>Umidade</small></div>
+            <div class="metric"><span class="metric-ico">🌧️</span><span id="precip">--%</span><small>Chuva</small></div>
+            <div class="metric"><span class="metric-ico">💨</span><span id="wind">-- km/h</span><small>Vento</small></div>
+            <div class="metric"><span class="metric-ico">☀️</span><span id="uv">--</span><small>UV</small></div>
+          </div>
+        </section>
+
+        <section id="minutecastSec" class="card minutecast" hidden>
+          <div class="mc-head"><span id="mcIco" class="mc-ico">🌧️</span><span id="mcText" class="mc-text">—</span></div>
+          <div id="mcBars" class="mc-bars"></div>
+          <div class="mc-scale"><span>agora</span><span id="mcEnd">+2h</span></div>
+        </section>
+
+        <div id="homeShortcuts" class="shortcuts" hidden>
+          <button class="shortcut" type="button" data-go="hourly">🕐 Por hora</button>
+          <button class="shortcut" type="button" data-go="daily">📅 14 dias</button>
+          <button class="shortcut" type="button" data-go="radar">🌧️ Radar</button>
+        </div>
       </section>
 
-      <section id="current" class="current card" hidden>
-        <div class="current-head">
+      <!-- HOJE -->
+      <section class="view" data-view="today" hidden>
+        <section id="wearSec" class="card" hidden>
+          <h2 class="section-title">O que vestir hoje</h2>
+          <p id="wearText" class="wear-text">—</p>
+          <div id="wearChips" class="wear-chips"></div>
+        </section>
+
+        <section id="detailsSec" class="card" hidden>
+          <h2 class="section-title">Mais detalhes</h2>
+          <div id="detailsGrid" class="details-grid"></div>
+        </section>
+
+        <section id="tipSec" class="card tip">
+          <div class="tip-ico">💡</div>
           <div>
-            <h1 id="place" class="place">—</h1>
-            <p id="updated" class="muted small"></p>
+            <h2 class="tip-title">Dica do dia</h2>
+            <p id="tipText" class="tip-text">—</p>
           </div>
-          <div class="current-actions">
-            <button id="saveBtn" class="mini-btn" title="Salvar local">☆</button>
-            <button id="shareBtn" class="mini-btn" title="Compartilhar">📤</button>
-            <div id="currentIcon" class="current-icon" aria-hidden="true">·</div>
+        </section>
+      </section>
+
+      <!-- POR HORA -->
+      <section class="view" data-view="hourly" hidden>
+        <section id="hourlySec" class="card" hidden>
+          <h2 class="section-title">Próximas 24 horas</h2>
+          <div id="hourly" class="hourly"></div>
+        </section>
+      </section>
+
+      <!-- 14 DIAS -->
+      <section class="view" data-view="daily" hidden>
+        <section id="dailySec" class="card" hidden>
+          <h2 class="section-title">14 dias</h2>
+          <div id="daily" class="daily"></div>
+        </section>
+      </section>
+
+      <!-- RADAR -->
+      <section class="view" data-view="radar" hidden>
+        <section id="radarSec" class="card" hidden>
+          <div class="radar-head">
+            <h2 class="section-title" style="margin:0">Radar de chuva</h2>
+            <div class="radar-ctrls">
+              <button id="radarPlay" type="button" class="chip" title="Pausar/continuar">⏸</button>
+              <span id="radarTime" class="muted small">--:--</span>
+            </div>
           </div>
-        </div>
-        <div class="current-main">
-          <div class="temp-big"><span id="temp">--</span><span class="deg">°</span></div>
-          <div class="current-desc">
-            <p id="desc" class="desc">—</p>
-            <p id="feels" class="muted small"></p>
+          <div id="map" class="map"></div>
+          <p class="muted small radar-legend">Azul = chuva fraca · amarelo/vermelho = chuva forte</p>
+        </section>
+      </section>
+
+      <!-- UV & SOL -->
+      <section class="view" data-view="uvsol" hidden>
+        <section id="uvSec" class="card" hidden>
+          <h2 class="section-title">Índice UV</h2>
+          <div class="uv-head"><span id="uvNow" class="uv-now">—</span><span id="uvPeak" class="muted small"></span></div>
+          <div id="uvBars" class="uv-bars"></div>
+          <div id="uvDays" class="uv-days"></div>
+        </section>
+
+        <section id="sunmoonSec" class="card" hidden>
+          <h2 class="section-title">Sol &amp; Lua</h2>
+          <div class="sunmoon">
+            <div class="sun-arc" id="sunArc"></div>
+            <div class="sunmoon-info">
+              <div class="sm-row"><span>🌅 Nascer</span><strong id="sunrise">--:--</strong></div>
+              <div class="sm-row"><span>🌇 Pôr do sol</span><strong id="sunset">--:--</strong></div>
+              <div class="sm-row"><span>☀️ Luz do dia</span><strong id="daylight">--</strong></div>
+              <div class="sm-row"><span><span id="moonEmoji">🌙</span> Fase da lua</span><strong id="moonName">—</strong></div>
+            </div>
           </div>
-        </div>
-        <div class="metrics">
-          <div class="metric"><span class="metric-ico">💧</span><span id="humidity">--%</span><small>Umidade</small></div>
-          <div class="metric"><span class="metric-ico">🌧️</span><span id="precip">--%</span><small>Chuva</small></div>
-          <div class="metric"><span class="metric-ico">💨</span><span id="wind">-- km/h</span><small>Vento</small></div>
-          <div class="metric"><span class="metric-ico">☀️</span><span id="uv">--</span><small>UV</small></div>
-        </div>
+        </section>
       </section>
 
-      <section id="minutecastSec" class="card minutecast" hidden>
-        <div class="mc-head"><span id="mcIco" class="mc-ico">🌧️</span><span id="mcText" class="mc-text">—</span></div>
-        <div id="mcBars" class="mc-bars"></div>
-        <div class="mc-scale"><span>agora</span><span id="mcEnd">+2h</span></div>
-      </section>
-
-      <section id="wearSec" class="card" hidden>
-        <h2 class="section-title">O que vestir hoje</h2>
-        <p id="wearText" class="wear-text">—</p>
-        <div id="wearChips" class="wear-chips"></div>
-      </section>
-
-      <section id="detailsSec" class="card" hidden>
-        <h2 class="section-title">Mais detalhes</h2>
-        <div id="detailsGrid" class="details-grid"></div>
-      </section>
-
-      <section id="sunmoonSec" class="card" hidden>
-        <h2 class="section-title">Sol &amp; Lua</h2>
-        <div class="sunmoon">
-          <div class="sun-arc" id="sunArc"></div>
-          <div class="sunmoon-info">
-            <div class="sm-row"><span>🌅 Nascer</span><strong id="sunrise">--:--</strong></div>
-            <div class="sm-row"><span>🌇 Pôr do sol</span><strong id="sunset">--:--</strong></div>
-            <div class="sm-row"><span>☀️ Luz do dia</span><strong id="daylight">--</strong></div>
-            <div class="sm-row"><span><span id="moonEmoji">🌙</span> Fase da lua</span><strong id="moonName">—</strong></div>
+      <!-- QUALIDADE DO AR -->
+      <section class="view" data-view="air" hidden>
+        <section id="aqiSec" class="card" hidden>
+          <h2 class="section-title">Qualidade do ar</h2>
+          <div class="aqi">
+            <div id="aqiBadge" class="aqi-badge">--</div>
+            <div class="aqi-info">
+              <p id="aqiLabel" class="aqi-label">—</p>
+              <p class="muted small">PM2.5 <span id="aqiPm25">--</span> µg/m³ · PM10 <span id="aqiPm10">--</span> µg/m³</p>
+            </div>
           </div>
-        </div>
+        </section>
+        <div id="airEmpty" class="empty card" hidden>Qualidade do ar indisponível para este local agora.</div>
       </section>
 
-      <section id="aqiSec" class="card" hidden>
-        <h2 class="section-title">Qualidade do ar</h2>
-        <div class="aqi">
-          <div id="aqiBadge" class="aqi-badge">--</div>
-          <div class="aqi-info">
-            <p id="aqiLabel" class="aqi-label">—</p>
-            <p class="muted small">PM2.5 <span id="aqiPm25">--</span> µg/m³ · PM10 <span id="aqiPm10">--</span> µg/m³</p>
+      <!-- ALERTAS -->
+      <section class="view" data-view="alerts" hidden>
+        <section id="alertsSec" hidden>
+          <div id="alerts" class="alerts"></div>
+        </section>
+        <div id="alertsEmpty" class="empty card" hidden>Nenhum alerta ativo para esta localização.</div>
+      </section>
+
+      <!-- ATIVIDADES -->
+      <section class="view" data-view="activities" hidden>
+        <section id="activitiesSec" class="card" hidden>
+          <h2 class="section-title">Boas condições para</h2>
+          <div id="activities" class="activities"></div>
+        </section>
+      </section>
+
+      <!-- NOTÍCIAS -->
+      <section class="view" data-view="news" hidden>
+        <section id="newsSec" class="card" hidden>
+          <h2 class="section-title">Notícias do tempo</h2>
+          <div id="news" class="news"></div>
+        </section>
+      </section>
+
+      <!-- BRASIL AGORA -->
+      <section class="view" data-view="rank" hidden>
+        <section id="rankSec" class="card" hidden>
+          <h2 class="section-title">Brasil agora</h2>
+          <div class="rank">
+            <div class="rank-col">
+              <div class="rank-head">🔥 Mais quentes</div>
+              <div id="rankHot" class="rank-list"></div>
+            </div>
+            <div class="rank-col">
+              <div class="rank-head">❄️ Mais frias</div>
+              <div id="rankCold" class="rank-list"></div>
+            </div>
           </div>
-        </div>
-      </section>
-
-      <section id="hourlySec" class="card" hidden>
-        <h2 class="section-title">Próximas 24 horas</h2>
-        <div id="hourly" class="hourly"></div>
-      </section>
-
-      <section id="uvSec" class="card" hidden>
-        <h2 class="section-title">Índice UV</h2>
-        <div class="uv-head"><span id="uvNow" class="uv-now">—</span><span id="uvPeak" class="muted small"></span></div>
-        <div id="uvBars" class="uv-bars"></div>
-        <div id="uvDays" class="uv-days"></div>
-      </section>
-
-      <section id="activitiesSec" class="card" hidden>
-        <h2 class="section-title">Boas condições para</h2>
-        <div id="activities" class="activities"></div>
-      </section>
-
-      <section id="dailySec" class="card" hidden>
-        <h2 class="section-title">14 dias</h2>
-        <div id="daily" class="daily"></div>
-      </section>
-
-      <section id="radarSec" class="card" hidden>
-        <div class="radar-head">
-          <h2 class="section-title" style="margin:0">Radar de chuva</h2>
-          <div class="radar-ctrls">
-            <button id="radarPlay" type="button" class="chip" title="Pausar/continuar">⏸</button>
-            <span id="radarTime" class="muted small">--:--</span>
-          </div>
-        </div>
-        <div id="map" class="map"></div>
-        <p class="muted small radar-legend">Azul = chuva fraca · amarelo/vermelho = chuva forte</p>
-      </section>
-
-      <section id="tipSec" class="card tip">
-        <div class="tip-ico">💡</div>
-        <div>
-          <h2 class="tip-title">Dica do dia</h2>
-          <p id="tipText" class="tip-text">—</p>
-        </div>
-      </section>
-
-      <section id="rankSec" class="card" hidden>
-        <h2 class="section-title">Brasil agora</h2>
-        <div class="rank">
-          <div class="rank-col">
-            <div class="rank-head">🔥 Mais quentes</div>
-            <div id="rankHot" class="rank-list"></div>
-          </div>
-          <div class="rank-col">
-            <div class="rank-head">❄️ Mais frias</div>
-            <div id="rankCold" class="rank-list"></div>
-          </div>
-        </div>
-        <p class="muted small rank-credit">Dados via <a href="https://radarmeteorologico.com.br/temperaturas" target="_blank" rel="noopener">RadarMeteorológico</a></p>
-      </section>
-
-      <section id="newsSec" class="card" hidden>
-        <h2 class="section-title">Notícias do tempo</h2>
-        <div id="news" class="news"></div>
+          <p class="muted small rank-credit">Dados via <a href="https://radarmeteorologico.com.br/temperaturas" target="_blank" rel="noopener">RadarMeteorológico</a></p>
+        </section>
       </section>
 
       <div id="error" class="error" hidden></div>
-    </main>
 
-    <footer class="foot muted small">
-      <div class="foot-brand">JCSolutions</div>
-      <div>Dados: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · Grátis e sem anúncios</div>
-    </footer>
+      <footer class="foot muted small">
+        <div class="foot-brand">JCSolutions</div>
+        <div>Dados: <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · Grátis e sem anúncios</div>
+      </footer>
+    </main>
   </div>
+
+  <nav class="bottom-nav" id="bottomNav" aria-label="Áreas do Tempo Bom">
+    <button class="nav-item" type="button" data-view="home" aria-current="page"><span class="nav-ico" aria-hidden="true">🏠</span><span class="nav-label">Início</span></button>
+    <button class="nav-item" type="button" data-view="today"><span class="nav-ico" aria-hidden="true">📋</span><span class="nav-label">Hoje</span></button>
+    <button class="nav-item" type="button" data-view="hourly"><span class="nav-ico" aria-hidden="true">🕐</span><span class="nav-label">Por hora</span></button>
+    <button class="nav-item" type="button" data-view="daily"><span class="nav-ico" aria-hidden="true">📅</span><span class="nav-label">14 dias</span></button>
+    <button class="nav-item" type="button" data-view="radar"><span class="nav-ico" aria-hidden="true">🌧️</span><span class="nav-label">Radar</span></button>
+    <button class="nav-item" type="button" data-view="uvsol"><span class="nav-ico" aria-hidden="true">☀️</span><span class="nav-label">UV &amp; Sol</span></button>
+    <button class="nav-item" type="button" data-view="air"><span class="nav-ico" aria-hidden="true">🌬️</span><span class="nav-label">Ar</span></button>
+    <button class="nav-item" type="button" data-view="alerts"><span class="nav-ico" aria-hidden="true">⚠️</span><span class="nav-label">Alertas</span><span id="navAlertBadge" class="nav-badge" hidden></span></button>
+    <button class="nav-item" type="button" data-view="activities"><span class="nav-ico" aria-hidden="true">🏃</span><span class="nav-label">Atividades</span></button>
+    <button class="nav-item" type="button" data-view="news"><span class="nav-ico" aria-hidden="true">📰</span><span class="nav-label">Notícias</span></button>
+    <button class="nav-item" type="button" data-view="rank"><span class="nav-ico" aria-hidden="true">🌡️</span><span class="nav-label">Brasil</span></button>
+  </nav>
 
   <script src="app.js"></script>
   <script>

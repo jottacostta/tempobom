@@ -76,6 +76,9 @@ const els = {
   activitiesSec: $("activitiesSec"), activities: $("activities"),
   tipText: $("tipText"), newsSec: $("newsSec"), news: $("news"),
   rankSec: $("rankSec"), rankHot: $("rankHot"), rankCold: $("rankCold"),
+  bottomNav: $("bottomNav"), viewTitle: $("viewTitle"), homeShortcuts: $("homeShortcuts"),
+  alertSummary: $("alertSummary"), asTitle: $("asTitle"), asSub: $("asSub"),
+  navAlertBadge: $("navAlertBadge"), alertsEmpty: $("alertsEmpty"), airEmpty: $("airEmpty"),
 };
 
 // estado da localização/dados atualmente exibidos (para salvar e compartilhar)
@@ -504,6 +507,7 @@ function render(data, name, region) {
   renderUV(data);
   renderActivities(data);
   updateSaveBtn();
+  els.homeShortcuts.hidden = false;
 }
 
 function nowHourIndex(data) {
@@ -579,6 +583,7 @@ function textoData(iso) {
 async function loadAlerts(lat, lon) {
   els.alertsSec.hidden = true;
   els.alerts.innerHTML = "";
+  els.alertsEmpty.hidden = true;
 
   // 1) Principal: nossa função (INMET oficial, filtro ponto-em-polígono — mais preciso).
   let avisos = null; // null = falhou; [] = ok, sem avisos
@@ -590,8 +595,15 @@ async function loadAlerts(lat, lon) {
   // 2) Fallback: RadarMeteorológico (quando a função própria está indisponível).
   if (avisos === null) avisos = await alertasRadar(lat, lon);
 
-  if (!avisos || !avisos.length) return;
+  if (!avisos || !avisos.length) {
+    updateAlertSummary([]);
+    // "sem alertas" (consulta ok e vazia) mostra estado vazio; falha total não.
+    els.alertsEmpty.hidden = (avisos === null);
+    els.alertsEmpty.textContent = "Nenhum alerta ativo para esta localização.";
+    return;
+  }
   renderAlerts(avisos);
+  updateAlertSummary(avisos);
 }
 
 function renderAlerts(avisos) {
@@ -656,10 +668,10 @@ async function alertasRadar(lat, lon) {
         if (melhor) { ibge = melhor.ibge; uf = melhor.uf; }
       }
     }
-    if (!ibge) return [];
+    if (!ibge) return null; // não deu p/ resolver o município -> consulta indefinida
     if (!uf) uf = UF_POR_COD[String(ibge).slice(0, 2)] || null;
     const r = await fetch(`${RADAR_BASE}/alertas${uf ? `?uf=${uf}` : ""}`);
-    if (!r.ok) return [];
+    if (!r.ok) return null;
     const todos = (await r.json()).alertas || [];
     const meus = todos.filter((a) => (a.geocodes || []).includes(Number(ibge))).map(mapRadarAlerta);
 
@@ -675,7 +687,7 @@ async function alertasRadar(lat, lon) {
       }
     }
     return Object.values(grupos);
-  } catch { return []; }
+  } catch { return null; }
 }
 
 // ---------- qualidade do ar ----------
@@ -688,11 +700,12 @@ function aqiCategory(v) {
   return ["Péssima", "#a855f7", "#ffffff"];
 }
 async function loadAqi(lat, lon) {
+  els.airEmpty.hidden = true;
   try {
     const p = new URLSearchParams({ latitude: lat, longitude: lon, current: "european_aqi,pm2_5,pm10", timezone: "auto" });
     const d = await (await fetch(`${AQI_URL}?${p}`)).json();
     const c = d.current;
-    if (!c || c.european_aqi == null) { els.aqiSec.hidden = true; return; }
+    if (!c || c.european_aqi == null) { els.aqiSec.hidden = true; els.airEmpty.hidden = false; return; }
     const [label, bg, fg] = aqiCategory(c.european_aqi);
     els.aqiBadge.textContent = Math.round(c.european_aqi);
     els.aqiBadge.style.background = bg;
@@ -701,7 +714,7 @@ async function loadAqi(lat, lon) {
     els.aqiPm25.textContent = c.pm2_5 != null ? c.pm2_5.toFixed(1) : "--";
     els.aqiPm10.textContent = c.pm10 != null ? c.pm10.toFixed(1) : "--";
     els.aqiSec.hidden = false;
-  } catch { els.aqiSec.hidden = true; }
+  } catch { els.aqiSec.hidden = true; els.airEmpty.hidden = false; }
 }
 
 // ---------- radar de chuva (RainViewer + Leaflet) ----------
@@ -1150,9 +1163,71 @@ function showError(msg) {
   els.error.textContent = msg;
 }
 
+// ---------- navegação por áreas (menu inferior) ----------
+const VIEW_TITLES = {
+  home: "", today: "Hoje", hourly: "Por hora", daily: "14 dias", radar: "Radar",
+  uvsol: "UV & Sol", air: "Qualidade do ar", alerts: "Alertas",
+  activities: "Atividades", news: "Notícias", rank: "Brasil agora",
+};
+let activeView = "home";
+function reducedMotion() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+function viewFromHash() {
+  const v = (location.hash || "").replace("#", "");
+  return Object.prototype.hasOwnProperty.call(VIEW_TITLES, v) ? v : "home";
+}
+function scrollActiveNavItemIntoView() {
+  const el = els.bottomNav.querySelector('.nav-item[aria-current="page"]');
+  if (el) el.scrollIntoView({ inline: "nearest", block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" });
+}
+function applyView(view) {
+  if (!Object.prototype.hasOwnProperty.call(VIEW_TITLES, view)) view = "home";
+  activeView = view;
+  document.querySelectorAll(".view").forEach((v) => { v.hidden = v.dataset.view !== view; });
+  els.bottomNav.querySelectorAll(".nav-item").forEach((b) => {
+    const on = b.dataset.view === view;
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  els.viewTitle.textContent = VIEW_TITLES[view] || "";
+  scrollActiveNavItemIntoView();
+  // Leaflet pode ter sido montado oculto: recalcula o tamanho ao abrir o Radar.
+  if (view === "radar" && radar.map) setTimeout(() => radar.map.invalidateSize(), 60);
+  // Re-mede o letreiro quando a área do ranking fica visível.
+  if (view === "rank") setTimeout(aplicarLetreiro, 60);
+  try { document.getElementById("content").scrollTop = 0; } catch {}
+  window.scrollTo(0, 0);
+}
+function goView(view) {
+  if (viewFromHash() === view) applyView(view);  // mesma rota: só aplica
+  else location.hash = "#" + view;               // muda rota -> dispara hashchange
+}
+function initNav() {
+  els.bottomNav.addEventListener("click", (e) => {
+    const b = e.target.closest(".nav-item");
+    if (b && b.dataset.view) goView(b.dataset.view);
+  });
+  document.querySelectorAll("[data-go]").forEach((b) => {
+    b.addEventListener("click", () => goView(b.dataset.go));
+  });
+  els.alertSummary.addEventListener("click", () => goView("alerts"));
+  window.addEventListener("hashchange", () => applyView(viewFromHash()));
+  applyView(viewFromHash());
+}
+
+// Resumo global do alerta + badge no menu.
+function updateAlertSummary(avisos) {
+  const a = avisos && avisos[0];
+  if (!a) { els.alertSummary.hidden = true; els.navAlertBadge.hidden = true; return; }
+  els.alertSummary.style.setProperty("--alert-c", a.cor || "#f59e0b");
+  els.asTitle.textContent = a.descricao + (a.severidade ? " · " + a.severidade : "");
+  els.asSub.textContent = avisos.length > 1 ? `${avisos.length} avisos ativos — toque para ver` : "Toque para ver detalhes";
+  els.alertSummary.hidden = false;
+  els.navAlertBadge.hidden = false;
+}
+
 // ---------- início ----------
 initTheme();
 updateNotifyBtn();
+initNav();
 renderFavs();
 renderTip();
 loadNews();
