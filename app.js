@@ -455,7 +455,7 @@ async function loadWeather(lat, lon, name, region, ibge) {
       latitude: lat, longitude: lon,
       current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure,cloud_cover,wind_direction_10m",
       hourly: "temperature_2m,weather_code,precipitation_probability,is_day,uv_index,dew_point_2m,visibility",
-      daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset,daylight_duration,wind_speed_10m_max",
+      daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,uv_index_max,sunrise,sunset,daylight_duration,wind_speed_10m_max",
       minutely_15: "precipitation",
       timezone: "auto", forecast_days: "14",
     });
@@ -1037,13 +1037,36 @@ function renderActivities(data) {
   const d = data.daily, c = data.current;
   const tmax = d.temperature_2m_max[0], tmin = d.temperature_2m_min[0];
   const tmed = (tmax + tmin) / 2;
-  const rain = d.precipitation_probability_max[0] ?? 0;
+  const rainProb = d.precipitation_probability_max[0] ?? 0;
   const wind = d.wind_speed_10m_max ? d.wind_speed_10m_max[0] : (c.wind_speed_10m || 0);
   const uv = d.uv_index_max[0] ?? 0;
   const cloud = c.cloud_cover ?? 50;
-  const dry = 100 - rain;
+
+  // Está chovendo/nevando AGORA? (código do tempo + precipitação atual)
+  const code = c.weather_code ?? 0;
+  const precipNow = c.precipitation ?? 0;
+  const rainCodes = [51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99];
+  const snowCodes = [71, 73, 75, 77, 85, 86];
+  const stormCodes = [95, 96, 99];
+  const wetNow = precipNow >= 0.1 || rainCodes.includes(code) || snowCodes.includes(code);
+  const stormNow = stormCodes.includes(code);
+  const precipSum = d.precipitation_sum ? (d.precipitation_sum[0] ?? 0) : 0;
+
+  // "Seco": probabilidade do dia, agravada se chove agora e pelo volume (mm)
+  let wet = rainProb;
+  if (wetNow) wet = Math.max(wet, 80);
+  wet = Math.min(100, wet + Math.min(25, precipSum * 5));
+  const dry = 100 - wet;
   const calm = Math.max(0, 100 - wind * 3);
   const tScore = (t, ideal, span) => Math.max(0, 100 - (Math.abs(t - ideal) / span) * 100);
+
+  // Teto para atividades ao ar livre: se chove agora, nada pode ser "Bom".
+  let ceil = 100;
+  if (stormNow) ceil = 18;
+  else if (wetNow) ceil = 30;
+  else if (rainProb >= 70) ceil = 48;
+  else if (rainProb >= 50) ceil = 66;
+
   const acts = [
     ["🏖️", "Praia e Piscina", 0.4 * tScore(tmax, 30, 12) + 0.4 * dry + 0.2 * Math.max(0, 100 - Math.abs(uv - 7) / 7 * 60)],
     ["🏃", "Corrida", 0.4 * tScore(tmed, 20, 10) + 0.4 * dry + 0.2 * calm],
@@ -1053,7 +1076,7 @@ function renderActivities(data) {
     ["🔭", "Observar estrelas", 0.6 * (100 - cloud) + 0.4 * dry],
   ];
   els.activities.innerHTML = acts.map(([e, n, s]) => {
-    const sc = Math.round(Math.max(0, Math.min(100, s)));
+    const sc = Math.round(Math.max(0, Math.min(ceil, s)));
     const [lbl, col] = ratingLabel(sc);
     return `<div class="act"><span class="act-ico">${e}</span><span class="act-name">${n}</span><span class="act-rate" style="color:${col}">${lbl}<span class="act-dot" style="background:${col}"></span></span></div>`;
   }).join("");
