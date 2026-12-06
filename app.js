@@ -1216,15 +1216,19 @@ function tempoRelativo(iso) {
 
 // ---------- ranking de temperaturas do Brasil (RadarMeteorológico) ----------
 async function loadRanking() {
+  const grid = document.getElementById("rankGrid");
+  const msg = document.getElementById("rankMsg");
+  els.rankSec.hidden = false; // a aba "Brasil agora" nunca fica em branco
   try {
     const r = await fetch(`${RADAR_BASE}/temperaturas?limite=5`);
     if (!r.ok) throw 0;
     const d = await r.json();
     const hot = d.mais_quentes || [], cold = d.mais_frias || [];
-    if (!hot.length && !cold.length) { els.rankSec.hidden = true; return; }
+    if (!hot.length && !cold.length) throw 0;
     els.rankHot.innerHTML = hot.map(rankRow).join("");
     els.rankCold.innerHTML = cold.map(rankRow).join("");
-    els.rankSec.hidden = false;
+    if (grid) grid.hidden = false;
+    if (msg) msg.hidden = true;
     // mede depois do layout/fontes p/ ligar o letreiro só onde precisa
     requestAnimationFrame(() => setTimeout(aplicarLetreiro, 80));
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => setTimeout(aplicarLetreiro, 30));
@@ -1234,7 +1238,14 @@ async function loadRanking() {
       window.addEventListener("resize", () => { clearTimeout(t); t = setTimeout(aplicarLetreiro, 200); });
     }
   } catch {
-    els.rankSec.hidden = true; // API indisponível — some sem quebrar o resto
+    // API indisponível: mostra aviso + "tentar novamente" em vez de sumir.
+    if (grid) grid.hidden = true;
+    if (msg) {
+      msg.hidden = false;
+      msg.innerHTML = `Não foi possível carregar o ranking agora. <button type="button" id="rankRetry" class="link-btn">Tentar novamente</button>`;
+      const btn = document.getElementById("rankRetry");
+      if (btn) btn.addEventListener("click", loadRanking, { once: true });
+    }
   }
 }
 function rankRow(c) {

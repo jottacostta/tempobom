@@ -199,10 +199,16 @@ body {
 }
 .rank-city small { color: var(--muted); font-size: 12px; }
 .rank-temp { flex: none; font-weight: 700; font-size: 15px; white-space: nowrap; }
+/* Letreiro: suaviza as bordas enquanto o nome desliza (em vez de cortar seco) */
+.rank-city:has(.rank-city-inner.marquee) {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
+          mask-image: linear-gradient(90deg, transparent 0, #000 10px, #000 calc(100% - 10px), transparent 100%);
+}
 @media (prefers-reduced-motion: reduce) {
   .rank-city-inner.marquee { animation: none; }
 }
 .rank-credit { margin: 10px 0 0; }
+.link-btn { background: none; border: none; padding: 0; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
 .sug-cap { color: var(--accent); }
 
 .topbar-actions { display: flex; align-items: center; gap: 8px; }
