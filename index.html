@@ -70,7 +70,47 @@
           <p>Busque uma cidade ou toque em 📍 para ver a previsão.</p>
         </div>
 
-        <section id="current" class="current card" hidden>
+        <section id="current" class="current card scene-card" hidden>
+          <div id="scene" class="scene" aria-hidden="true">
+            <svg viewBox="0 0 400 220" preserveAspectRatio="xMidYMid slice">
+              <g class="sc-stars">
+                <circle cx="40" cy="30" r="1.4"/><circle cx="110" cy="22" r="1"/><circle cx="170" cy="40" r="1.3"/>
+                <circle cx="240" cy="26" r="1"/><circle cx="300" cy="44" r="1.4"/><circle cx="360" cy="24" r="1.1"/>
+                <circle cx="80" cy="60" r="1"/><circle cx="210" cy="64" r="1.2"/><circle cx="340" cy="70" r="1"/>
+              </g>
+              <g class="sc-sun">
+                <circle class="sc-sun-glow" cx="312" cy="58" r="46"/>
+                <circle class="sc-sun-core" cx="312" cy="58" r="24"/>
+              </g>
+              <g class="sc-moon">
+                <circle class="sc-moon-core" cx="316" cy="54" r="22"/>
+                <circle class="sc-moon-shade" cx="325" cy="47" r="19"/>
+              </g>
+              <g class="sc-clouds">
+                <g class="sc-cloud sc-cloud-1">
+                  <ellipse cx="60" cy="78" rx="38" ry="22"/><ellipse cx="96" cy="70" rx="30" ry="24"/><ellipse cx="34" cy="86" rx="24" ry="18"/>
+                </g>
+                <g class="sc-cloud sc-cloud-2">
+                  <ellipse cx="250" cy="52" rx="34" ry="20"/><ellipse cx="282" cy="46" rx="26" ry="20"/><ellipse cx="226" cy="60" rx="22" ry="16"/>
+                </g>
+              </g>
+              <g class="sc-rain">
+                <line x1="60" y1="120" x2="54" y2="140"/><line x1="100" y1="120" x2="94" y2="140"/>
+                <line x1="140" y1="120" x2="134" y2="140"/><line x1="180" y1="120" x2="174" y2="140"/>
+                <line x1="220" y1="120" x2="214" y2="140"/><line x1="260" y1="120" x2="254" y2="140"/>
+                <line x1="300" y1="120" x2="294" y2="140"/><line x1="340" y1="120" x2="334" y2="140"/>
+              </g>
+              <g class="sc-snow">
+                <circle cx="60" cy="120" r="2.4"/><circle cx="110" cy="120" r="2.4"/><circle cx="160" cy="120" r="2.4"/>
+                <circle cx="210" cy="120" r="2.4"/><circle cx="260" cy="120" r="2.4"/><circle cx="310" cy="120" r="2.4"/>
+              </g>
+              <rect class="sc-flash" x="0" y="0" width="400" height="220"/>
+              <g class="sc-hills">
+                <path d="M0 220 V176 Q70 150 150 172 T400 166 V220 Z"/>
+                <path class="sc-hill2" d="M0 220 V198 Q110 176 220 196 T400 190 V220 Z"/>
+              </g>
+            </svg>
+          </div>
           <div class="current-head">
             <div>
               <h1 id="place" class="place">—</h1>
@@ -96,6 +136,8 @@
             <div class="metric"><span class="metric-ico">☀️</span><span id="uv">--</span><small>UV</small></div>
           </div>
         </section>
+
+        <div id="detailRows" class="detail-rows" hidden></div>
 
         <section id="minutecastSec" class="card minutecast" hidden>
           <div class="mc-head"><span id="mcIco" class="mc-ico">🌧️</span><span id="mcText" class="mc-text">—</span></div>
