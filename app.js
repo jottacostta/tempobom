@@ -76,6 +76,7 @@ const els = {
   activitiesSec: $("activitiesSec"), activities: $("activities"),
   tipText: $("tipText"), newsSec: $("newsSec"), news: $("news"),
   rankSec: $("rankSec"), rankHot: $("rankHot"), rankCold: $("rankCold"),
+  scene: $("scene"), detailRows: $("detailRows"),
   bottomNav: $("bottomNav"), viewTitle: $("viewTitle"), homeShortcuts: $("homeShortcuts"),
   alertSummary: $("alertSummary"), asTitle: $("asTitle"), asSub: $("asSub"),
   navAlertBadge: $("navAlertBadge"), alertsEmpty: $("alertsEmpty"), airEmpty: $("airEmpty"),
@@ -506,8 +507,70 @@ function render(data, name, region) {
   renderSunMoon(data);
   renderUV(data);
   renderActivities(data);
+  renderScene(data);
+  renderDetailRows(data);
   updateSaveBtn();
   els.homeShortcuts.hidden = false;
+}
+
+// ---------- cena ilustrada do tempo (fundo do card atual) ----------
+function renderScene(data) {
+  const c = data.current;
+  const isDay = c.is_day === 1;
+  const code = c.weather_code;
+  let cat;
+  if ([95, 96, 99].includes(code)) cat = "storm";
+  else if ([71, 73, 75, 77, 85, 86].includes(code)) cat = "snow";
+  else if ([45, 48].includes(code)) cat = "fog";
+  else if ([51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82].includes(code)) cat = "rain";
+  else if ([2, 3].includes(code)) cat = "cloudy";
+  else if (code === 1) cat = "partly";
+  else cat = "clear";
+  els.scene.className = "scene " + (isDay ? "day" : "night") + " " + cat;
+}
+
+// ---------- linhas de detalhe expansíveis ----------
+let lastAqi = null;
+function renderDetailRows(data) {
+  const c = data.current;
+  const hIdx = nowHourIndex(data);
+  const dew = data.hourly.dew_point_2m ? Math.round(data.hourly.dew_point_2m[hIdx]) : null;
+  const rain = (data.hourly.precipitation_probability || [])[hIdx] ?? 0;
+  const dir = typeof dirCompass === "function" ? dirCompass(c.wind_direction_10m) : "";
+  const gust = c.wind_gusts_10m != null ? ` · rajadas até ${Math.round(c.wind_gusts_10m)} km/h` : "";
+  const rows = [
+    { ico: "🌧️", label: "Chuva", val: `${rain}%`,
+      body: `Chance de chuva na próxima hora: <strong>${rain}%</strong>.`, go: "hourly", goTxt: "Ver hora a hora" },
+    { ico: "💨", label: "Vento", val: `${Math.round(c.wind_speed_10m)} km/h`,
+      body: `${Math.round(c.wind_speed_10m)} km/h ${dir}${gust}.` },
+    { ico: "💧", label: "Umidade", val: `${c.relative_humidity_2m}%`,
+      body: `Umidade do ar: <strong>${c.relative_humidity_2m}%</strong>${dew != null ? ` · ponto de orvalho ${dew}°` : ""}.` },
+    { ico: "🌬️", label: "Qualidade do ar", val: lastAqi ? `${lastAqi.aqi} · ${lastAqi.label}` : "—",
+      body: lastAqi ? `Índice de qualidade do ar: <strong>${lastAqi.aqi}</strong> — ${lastAqi.label}.` : "Carregando…", go: "air", goTxt: "Ver detalhes" },
+  ];
+  els.detailRows.innerHTML = rows.map((r) => `
+    <div class="drow-wrap">
+      <button class="drow" type="button" aria-expanded="false">
+        <span class="drow-ico" aria-hidden="true">${r.ico}</span>
+        <span class="drow-label">${r.label}</span>
+        <span class="drow-val">${r.val}</span>
+        <span class="drow-chev" aria-hidden="true">▾</span>
+      </button>
+      <div class="drow-panel" hidden><p>${r.body}</p>${r.go ? `<button class="drow-link" type="button" data-go="${r.go}">${r.goTxt} ›</button>` : ""}</div>
+    </div>`).join("");
+  els.detailRows.hidden = false;
+}
+function initDetailRows() {
+  els.detailRows.addEventListener("click", (e) => {
+    const link = e.target.closest(".drow-link");
+    if (link) { goView(link.dataset.go); return; }
+    const btn = e.target.closest(".drow");
+    if (!btn) return;
+    const panel = btn.parentElement.querySelector(".drow-panel");
+    const open = btn.getAttribute("aria-expanded") === "true";
+    btn.setAttribute("aria-expanded", String(!open));
+    panel.hidden = open;
+  });
 }
 
 function nowHourIndex(data) {
@@ -731,6 +794,8 @@ async function loadAqi(lat, lon) {
     els.aqiPm25.textContent = c.pm2_5 != null ? c.pm2_5.toFixed(1) : "--";
     els.aqiPm10.textContent = c.pm10 != null ? c.pm10.toFixed(1) : "--";
     els.aqiSec.hidden = false;
+    lastAqi = { aqi: Math.round(c.european_aqi), label };
+    if (currentData) renderDetailRows(currentData); // atualiza a linha de qualidade do ar
   } catch { els.aqiSec.hidden = true; els.airEmpty.hidden = false; }
 }
 
@@ -1245,6 +1310,7 @@ function updateAlertSummary(avisos) {
 initTheme();
 updateNotifyBtn();
 initNav();
+initDetailRows();
 renderFavs();
 renderTip();
 loadNews();

@@ -503,3 +503,102 @@ body {
   .temp-big { font-size: 60px; }
   .metric small { font-size: 10px; }
 }
+
+/* ---------- cena do tempo (fundo ilustrado animado do card atual) ---------- */
+.scene-card { position: relative; overflow: hidden; color: #fff; border: none; }
+.scene-card > *:not(.scene) { position: relative; z-index: 1; }
+.scene-card .current-head, .scene-card .current-main { text-shadow: 0 1px 10px rgba(0,0,0,.35); }
+.scene-card .muted { color: rgba(255,255,255,.85); }
+.scene-card .current-icon { display: none; }
+.scene-card .metric { background: rgba(255,255,255,.16); backdrop-filter: blur(2px); }
+.scene-card .metric small { color: rgba(255,255,255,.82); }
+.scene-card .mini-btn { background: rgba(255,255,255,.18); border-color: rgba(255,255,255,.3); color: #fff; }
+
+.scene { position: absolute; inset: 0; z-index: 0; background: linear-gradient(180deg, #4a90d9, #9cc6ef); }
+.scene::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 42%, rgba(0,0,0,.30)); }
+.scene svg { width: 100%; height: 100%; display: block; }
+
+/* céus por condição + dia/noite */
+.scene.day.clear   { background: linear-gradient(180deg, #2f80ed, #93c6ff); }
+.scene.day.partly  { background: linear-gradient(180deg, #4a90d9, #a9ccee); }
+.scene.day.cloudy  { background: linear-gradient(180deg, #6b7f95, #aebecd); }
+.scene.day.rain    { background: linear-gradient(180deg, #4b5a69, #7d8ea0); }
+.scene.day.storm   { background: linear-gradient(180deg, #3a4150, #5b6675); }
+.scene.day.snow    { background: linear-gradient(180deg, #7f93a8, #cdd8e4); }
+.scene.day.fog     { background: linear-gradient(180deg, #8995a1, #c2cad1); }
+.scene.night.clear  { background: linear-gradient(180deg, #0b1f45, #24407a); }
+.scene.night.partly { background: linear-gradient(180deg, #132a52, #2b3f67); }
+.scene.night.cloudy { background: linear-gradient(180deg, #1c2838, #38495c); }
+.scene.night.rain   { background: linear-gradient(180deg, #141c28, #2c3a4b); }
+.scene.night.storm  { background: linear-gradient(180deg, #0f1420, #293241); }
+.scene.night.snow   { background: linear-gradient(180deg, #223246, #42566e); }
+.scene.night.fog    { background: linear-gradient(180deg, #2a3440, #49535e); }
+
+/* camadas: escondidas por padrão */
+.sc-sun, .sc-moon, .sc-stars, .sc-clouds, .sc-rain, .sc-snow, .sc-flash { display: none; }
+.sc-hills path { fill: rgba(0,0,0,.20); }
+.sc-hills .sc-hill2 { fill: rgba(0,0,0,.13); }
+
+/* sol */
+.scene.day.clear .sc-sun, .scene.day.partly .sc-sun { display: block; }
+.sc-sun-core { fill: #ffd34d; }
+.sc-sun-glow { fill: #ffd34d; opacity: .32; animation: sc-pulse 4s ease-in-out infinite; transform-origin: 312px 58px; }
+
+/* lua + estrelas */
+.scene.night.clear .sc-moon, .scene.night.partly .sc-moon,
+.scene.night.clear .sc-stars, .scene.night.partly .sc-stars { display: block; }
+.sc-moon-core { fill: #eef2f7; }
+.sc-moon-shade { fill: #15284c; }
+.sc-stars circle { fill: #fff; animation: sc-twinkle 3s ease-in-out infinite; }
+.sc-stars circle:nth-child(2n) { animation-delay: 1s; }
+.sc-stars circle:nth-child(3n) { animation-delay: 1.8s; }
+
+/* nuvens */
+.scene.partly .sc-clouds, .scene.cloudy .sc-clouds, .scene.rain .sc-clouds,
+.scene.storm .sc-clouds, .scene.fog .sc-clouds { display: block; }
+.sc-cloud ellipse { fill: #ffffff; }
+.scene.night .sc-cloud ellipse { fill: #c9d3e2; }
+.scene.cloudy .sc-cloud, .scene.rain .sc-cloud, .scene.storm .sc-cloud { opacity: .96; }
+.scene.partly .sc-cloud-1 { display: none; }       /* parcial = só uma nuvem */
+.sc-cloud-1 { animation: sc-drift1 26s linear infinite; }
+.sc-cloud-2 { animation: sc-drift2 34s linear infinite; }
+
+/* chuva / neve / raio */
+.scene.rain .sc-rain, .scene.storm .sc-rain { display: block; }
+.sc-rain line { stroke: #cfe2fb; stroke-width: 2.4; stroke-linecap: round; animation: sc-fall .9s linear infinite; }
+.sc-rain line:nth-child(2n) { animation-delay: .25s; } .sc-rain line:nth-child(3n) { animation-delay: .5s; }
+.sc-rain line:nth-child(4n) { animation-delay: .7s; }
+.scene.snow .sc-snow { display: block; }
+.sc-snow circle { fill: #fff; animation: sc-snowfall 3.2s linear infinite; }
+.sc-snow circle:nth-child(2n) { animation-delay: .8s; } .sc-snow circle:nth-child(3n) { animation-delay: 1.6s; }
+.scene.storm .sc-flash { display: block; fill: #fff; opacity: 0; animation: sc-flash 6s ease-out infinite; }
+
+/* névoa */
+.scene.fog::before { content: ""; position: absolute; inset: 0; z-index: 1;
+  background: linear-gradient(180deg, rgba(220,226,232,.1), rgba(220,226,232,.5)); }
+
+@keyframes sc-pulse { 0%,100% { opacity: .28; transform: scale(1); } 50% { opacity: .45; transform: scale(1.08); } }
+@keyframes sc-twinkle { 0%,100% { opacity: .35; } 50% { opacity: 1; } }
+@keyframes sc-drift1 { from { transform: translateX(-30px); } to { transform: translateX(430px); } }
+@keyframes sc-drift2 { from { transform: translateX(430px); } to { transform: translateX(-80px); } }
+@keyframes sc-fall { 0% { transform: translateY(-6px); opacity: 0; } 20% { opacity: .9; } 100% { transform: translateY(70px); opacity: 0; } }
+@keyframes sc-snowfall { 0% { transform: translate(0,-6px); opacity: 0; } 20% { opacity: 1; } 100% { transform: translate(8px,74px); opacity: 0; } }
+@keyframes sc-flash { 0%, 92%, 100% { opacity: 0; } 94% { opacity: .55; } 96% { opacity: .1; } 98% { opacity: .5; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sc-sun-glow, .sc-stars circle, .sc-cloud-1, .sc-cloud-2, .sc-rain line, .sc-snow circle, .scene.storm .sc-flash { animation: none; }
+}
+
+/* ---------- linhas de detalhe expansíveis ---------- */
+.detail-rows { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow); overflow: hidden; }
+.drow-wrap + .drow-wrap { border-top: 1px solid var(--line); }
+.drow { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; background: none; border: none; color: var(--text); cursor: pointer; font-size: 15px; text-align: left; }
+.drow-ico { font-size: 20px; width: 24px; text-align: center; }
+.drow-label { flex: 1; font-weight: 600; }
+.drow-val { color: var(--muted); font-weight: 600; }
+.drow-chev { color: var(--muted); transition: transform .2s; }
+.drow[aria-expanded="true"] .drow-chev { transform: rotate(180deg); }
+.drow-panel { padding: 0 16px 14px 52px; color: var(--muted); font-size: 14px; }
+.drow-panel p { margin-bottom: 8px; }
+.drow-link { background: var(--card-2); border: 1px solid var(--line); color: var(--accent); border-radius: 10px; padding: 7px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.drow-link:hover { border-color: var(--accent); }
