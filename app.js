@@ -519,23 +519,40 @@ function nowHourIndex(data) {
   return 0;
 }
 
+function periodoDoDia(hora) {
+  if (hora < 6)  return ["Madrugada", "🌙"];
+  if (hora < 12) return ["Manhã", "🌅"];
+  if (hora < 18) return ["Tarde", "☀️"];
+  return ["Noite", "🌇"];
+}
 function renderHourly(data) {
   const h = data.hourly;
   const start = nowHourIndex(data);
   els.hourly.innerHTML = "";
+  let periodoAtual = null;
   for (let i = start; i < Math.min(start + 24, h.time.length); i++) {
     const d = new Date(h.time[i]);
+    const hora = d.getHours();
+    const [nomePer, icoPer] = periodoDoDia(hora);
+    if (nomePer !== periodoAtual) { // cabeçalho do período
+      periodoAtual = nomePer;
+      const head = document.createElement("div");
+      head.className = "hour-period";
+      head.innerHTML = `<span>${icoPer} ${nomePer}</span>`;
+      els.hourly.appendChild(head);
+    }
     const isDay = (h.is_day || [])[i] === 1;
     const info = wmoInfo(h.weather_code[i], isDay);
     const rain = h.precipitation_probability[i] ?? 0;
-    const div = document.createElement("div");
-    div.className = "hour";
-    div.innerHTML = `
-      <div class="h-time">${String(d.getHours()).padStart(2, "0")}h</div>
-      <div class="h-ico">${info.icon}</div>
-      <div class="h-temp">${Math.round(h.temperature_2m[i])}°</div>
-      <div class="h-rain">${rain > 0 ? "💧" + rain + "%" : "&nbsp;"}</div>`;
-    els.hourly.appendChild(div);
+    const row = document.createElement("div");
+    row.className = "hour-row";
+    row.innerHTML = `
+      <span class="hr-time">${String(hora).padStart(2, "0")}h</span>
+      <span class="hr-ico">${info.icon}</span>
+      <span class="hr-desc">${info.desc}</span>
+      <span class="hr-rain">${rain > 0 ? "💧 " + rain + "%" : ""}</span>
+      <span class="hr-temp">${Math.round(h.temperature_2m[i])}°</span>`;
+    els.hourly.appendChild(row);
   }
 }
 
