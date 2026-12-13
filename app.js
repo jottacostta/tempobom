@@ -64,6 +64,8 @@ const els = {
   aqiSec: $("aqiSec"), aqiBadge: $("aqiBadge"), aqiLabel: $("aqiLabel"),
   aqiPm25: $("aqiPm25"), aqiPm10: $("aqiPm10"),
   radarSec: $("radarSec"), radarPlay: $("radarPlay"), radarTime: $("radarTime"),
+  radarPlace: $("radarPlace"), radarSummary: $("radarSummary"), radarRainChart: $("radarRainChart"),
+  radarTimelineRange: $("radarTimelineRange"), radarLabelStart: $("radarLabelStart"), radarLabelEnd: $("radarLabelEnd"),
   alertsSec: $("alertsSec"), alerts: $("alerts"),
   installBtn: $("installBtn"), iosHint: $("iosHint"), notifyBtn: $("notifyBtn"),
   favsBar: $("favsBar"), saveBtn: $("saveBtn"), shareBtn: $("shareBtn"),
@@ -799,8 +801,143 @@ async function loadAqi(lat, lon) {
   } catch { els.aqiSec.hidden = true; els.airEmpty.hidden = false; }
 }
 
-// ---------- radar de chuva (RainViewer + Leaflet) ----------
-const radar = { map: null, marker: null, layers: [], frames: [], pastLen: 0, idx: 0, timer: null, playing: true, host: "" };
+// ---------- radar de chuva + linha do tempo de precipitação ----------
+const radar = {
+  map: null, marker: null, layers: [], frames: [], pastLen: 0, idx: 0,
+  timeline: [], timelineIdx: 0, timer: null, playing: false, host: "",
+};
+
+function radarClock(date) {
+  try {
+    return new Intl.DateTimeFormat("pt-BR", {
+      hour: "2-digit", minute: "2-digit", timeZone: currentData && currentData.timezone || undefined,
+    }).format(date);
+  } catch { return hhmm(date); }
+}
+
+function buildRadarTimeline(data) {
+  const m = data && data.minutely_15;
+  if (!m || !Array.isArray(m.time) || !Array.isArray(m.precipitation)) return [];
+  const now = Date.now();
+  let start = m.time.findIndex((t) => new Date(t).getTime() >= now - 15 * 60000);
+  if (start < 0) start = Math.max(0, m.time.length - 1);
+  return m.time.slice(start, start + 9).map((time, i) => {
+    const date = new Date(time);
+    const amount = Number(m.precipitation[start + i]);
+    const hours = data.hourly || {};
+    let hourIndex = 0, best = Infinity;
+    (hours.time || []).forEach((hour, j) => {
+      const delta = Math.abs(new Date(hour).getTime() - date.getTime());
+      if (delta < best) { best = delta; hourIndex = j; }
+    });
+    return {
+      time: date,
+      label: String(time).slice(11, 16) || radarClock(date),
+      amount: Number.isFinite(amount) ? Math.max(0, amount) : 0,
+      code: (hours.weather_code || [])[hourIndex] ?? (data.current && data.current.weather_code) ?? 0,
+      isDay: (hours.is_day || [])[hourIndex] === 1,
+    };
+  });
+}
+
+function updateRadarSummary() {
+  if (!els.radarSummary) return;
+  if (!radar.timeline.length) {
+    els.radarSummary.textContent = "Previsão de precipitação indisponível para este local.";
+    return;
+  }
+  const rainAt = radar.timeline.findIndex((p) => p.amount >= 0.1);
+  if (rainAt < 0) {
+    els.radarSummary.textContent = "Nenhuma precipitação prevista para pelo menos as próximas 2 horas.";
+    return;
+  }
+  const total = radar.timeline.reduce((sum, p) => sum + p.amount, 0);
+  const amount = `${total.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} mm`;
+  if (rainAt === 0) {
+    els.radarSummary.textContent = `Precipitação em andamento · ${amount} previstos nas próximas 2 horas.`;
+  } else {
+    const minutes = Math.round((radar.timeline[rainAt].time - radar.timeline[0].time) / 60000);
+    els.radarSummary.textContent = `Chuva prevista em cerca de ${minutes} min · ${amount} nas próximas 2 horas.`;
+  }
+}
+
+function renderRadarPlace() {
+  if (!els.radarPlace) return;
+  const name = currentLoc && currentLoc.name || "Sua localização";
+  const region = currentLoc && currentLoc.region || "";
+  const suffix = region.split(",").map((part) => part.trim()).filter((part) => part && part.toLowerCase() !== name.toLowerCase());
+  els.radarPlace.textContent = [name, ...suffix].join(", ");
+}
+
+function renderRadarTimeline() {
+  renderRadarPlace();
+  radar.timeline = buildRadarTimeline(currentData);
+  updateRadarSummary();
+  const points = radar.timeline;
+  if (!els.radarRainChart || !els.radarTimelineRange) return;
+
+  els.radarRainChart.innerHTML = "";
+  els.radarTimelineRange.max = String(Math.max(0, points.length - 1));
+  els.radarTimelineRange.disabled = points.length < 2;
+  if (!points.length) {
+    els.radarTimelineRange.value = "0";
+    els.radarLabelStart.textContent = "Agora";
+    els.radarLabelEnd.textContent = "—";
+    return;
+  }
+
+  const maxAmount = Math.max(0.2, ...points.map((p) => p.amount));
+  points.forEach((p, i) => {
+    const info = wmoInfo(p.code, p.isDay);
+    const height = p.amount > 0 ? Math.max(12, Math.round((p.amount / maxAmount) * 100)) : 4;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "radar-rain-point";
+    button.dataset.radarIndex = String(i);
+    button.title = `${p.label} · ${p.amount.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mm`;
+    button.setAttribute("aria-label", `${p.label}: ${p.amount.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} milímetros`);
+    button.setAttribute("aria-pressed", i === radar.timelineIdx ? "true" : "false");
+    button.innerHTML = `<span class="radar-point-icon" aria-hidden="true">${info.icon}</span><span class="radar-rain-bar${p.amount >= 0.1 ? " wet" : ""}" style="--rain-height:${height}%"></span>`;
+    button.addEventListener("click", () => pauseRadarAt(i));
+    els.radarRainChart.appendChild(button);
+  });
+
+  const elapsed = Math.max(0, Math.round((points[points.length - 1].time - points[0].time) / 60000));
+  els.radarLabelStart.textContent = "Agora";
+  els.radarLabelEnd.textContent = elapsed >= 60 ? `+${Math.round(elapsed / 60)} h` : `+${elapsed} min`;
+  els.radarTimelineRange.value = String(Math.min(radar.timelineIdx, points.length - 1));
+}
+
+function closestRadarFrame(time) {
+  let index = radar.frames.length ? 0 : -1;
+  let smallest = Infinity;
+  radar.frames.forEach((frame, i) => {
+    const diff = Math.abs(frame.time * 1000 - time.getTime());
+    if (diff < smallest) { smallest = diff; index = i; }
+  });
+  return index;
+}
+
+function setRadarTimelineIndex(index) {
+  if (!radar.timeline.length) return;
+  radar.timelineIdx = Math.max(0, Math.min(radar.timeline.length - 1, Number(index) || 0));
+  const point = radar.timeline[radar.timelineIdx];
+  els.radarTimelineRange.value = String(radar.timelineIdx);
+  els.radarTime.textContent = point.label + (point.time.getTime() > Date.now() + 5 * 60000 ? " · previsão" : "");
+  els.radarRainChart.querySelectorAll(".radar-rain-point").forEach((button, i) => {
+    const active = i === radar.timelineIdx;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-pressed", active ? "true" : "false");
+  });
+  const frameIndex = closestRadarFrame(point.time);
+  if (frameIndex >= 0) showRadarFrame(frameIndex);
+}
+
+function updateRadarPlayButton() {
+  els.radarPlay.textContent = radar.playing ? "⏸" : "▶";
+  els.radarPlay.setAttribute("aria-label", radar.playing ? "Pausar animação do radar" : "Reproduzir animação do radar");
+  els.radarPlay.setAttribute("aria-pressed", radar.playing ? "true" : "false");
+}
 
 async function initRadar(lat, lon) {
   if (typeof L === "undefined") { els.radarSec.hidden = true; return; } // Leaflet não carregou (ex: offline)
@@ -816,49 +953,72 @@ async function initRadar(lat, lon) {
       radar.map.setView([lat, lon], 7);
       radar.marker.setLatLng([lat, lon]);
     }
+    renderRadarTimeline();
     setTimeout(() => radar.map.invalidateSize(), 150);
     await loadRadarFrames();
   } catch { els.radarSec.hidden = true; }
 }
 
 async function loadRadarFrames() {
-  const data = await (await fetch(RAINVIEWER_URL)).json();
+  const response = await fetch(RAINVIEWER_URL);
+  if (!response.ok) throw new Error(`RainViewer ${response.status}`);
+  const data = await response.json();
   radar.host = data.host;
   const past = (data.radar && data.radar.past) || [];
-  const now = (data.radar && data.radar.nowcast) || [];
+  const nowcast = (data.radar && data.radar.nowcast) || [];
   radar.pastLen = past.length;
-  radar.frames = past.concat(now);
+  radar.frames = past.concat(nowcast);
   radar.layers.forEach((l) => radar.map.removeLayer(l));
   radar.layers = radar.frames.map((f) =>
     L.tileLayer(`${radar.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, { opacity: 0, tileSize: 256, zIndex: 5 }).addTo(radar.map)
   );
+  radar.timelineIdx = 0;
   radar.idx = Math.max(0, radar.pastLen - 1); // começa no último quadro observado
   showRadarFrame(radar.idx);
-  startRadar();
+  renderRadarTimeline();
+  if (radar.timeline.length) setRadarTimelineIndex(0);
+  if (radar.frames.length > 1) startRadar();
+  else { radar.playing = false; updateRadarPlayButton(); }
 }
 
 function showRadarFrame(i) {
-  radar.layers.forEach((l, j) => l.setOpacity(j === i ? 0.75 : 0));
-  const f = radar.frames[i];
-  if (f) {
-    const d = new Date(f.time * 1000);
-    const hhmm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-    els.radarTime.textContent = hhmm + (i >= radar.pastLen ? " · previsão" : "");
+  radar.layers.forEach((layer, j) => layer.setOpacity(j === i ? 0.75 : 0));
+  const frame = radar.frames[i];
+  if (frame) {
+    radar.idx = i;
+    if (!radar.timeline.length) els.radarTime.textContent = radarClock(new Date(frame.time * 1000));
   }
 }
+
 function startRadar() {
   stopRadar();
+  if (radar.frames.length < 2) { radar.playing = false; updateRadarPlayButton(); return; }
   radar.playing = true;
-  els.radarPlay.textContent = "⏸";
+  updateRadarPlayButton();
   radar.timer = setInterval(() => {
-    radar.idx = (radar.idx + 1) % radar.frames.length;
-    showRadarFrame(radar.idx);
-  }, 700);
+    if (radar.timeline.length > 1) {
+      setRadarTimelineIndex((radar.timelineIdx + 1) % radar.timeline.length);
+    } else {
+      showRadarFrame((radar.idx + 1) % radar.frames.length);
+    }
+  }, 1400);
 }
+
 function stopRadar() { if (radar.timer) { clearInterval(radar.timer); radar.timer = null; } }
+function pauseRadarAt(index) {
+  stopRadar();
+  radar.playing = false;
+  updateRadarPlayButton();
+  setRadarTimelineIndex(index);
+}
+
+els.radarTimelineRange.addEventListener("input", () => pauseRadarAt(els.radarTimelineRange.value));
 els.radarPlay.addEventListener("click", () => {
-  if (radar.playing) { stopRadar(); radar.playing = false; els.radarPlay.textContent = "▶"; }
-  else startRadar();
+  if (radar.playing) {
+    stopRadar();
+    radar.playing = false;
+    updateRadarPlayButton();
+  } else startRadar();
 });
 
 // ---------- geocodificação reversa (nome do local a partir das coordenadas) ----------
