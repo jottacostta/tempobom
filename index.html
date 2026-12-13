@@ -195,12 +195,27 @@
         <section id="radarSec" class="card" hidden>
           <div class="radar-head">
             <h2 class="section-title" style="margin:0">Radar de chuva</h2>
-            <div class="radar-ctrls">
-              <button id="radarPlay" type="button" class="chip" title="Pausar/continuar">⏸</button>
-              <span id="radarTime" class="muted small">--:--</span>
-            </div>
           </div>
-          <div id="map" class="map"></div>
+          <div class="radar-map-shell">
+            <div id="map" class="map"></div>
+            <section class="radar-timeline" aria-label="Precipitação nas próximas duas horas">
+              <div class="radar-place-row">
+                <strong id="radarPlace">Sua localização</strong>
+                <span id="radarTime" class="radar-time">--:--</span>
+              </div>
+              <p id="radarSummary" class="radar-summary" aria-live="polite">Carregando previsão de precipitação…</p>
+              <div id="radarRainChart" class="radar-rain-chart" role="group" aria-label="Precipitação em intervalos de 15 minutos"></div>
+              <div class="radar-timeline-controls">
+                <button id="radarPlay" type="button" class="radar-play" aria-label="Pausar animação do radar" aria-pressed="true">⏸</button>
+                <div class="radar-slider-wrap">
+                  <input id="radarTimelineRange" class="radar-slider" type="range" min="0" max="7" value="0" step="1" aria-label="Horário da previsão no radar" />
+                  <div class="radar-time-labels" aria-hidden="true">
+                    <span id="radarLabelStart">Agora</span><span>+1 h</span><span id="radarLabelEnd">+2 h</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
           <p class="muted small radar-legend">Azul = chuva fraca · amarelo/vermelho = chuva forte</p>
         </section>
       </section>

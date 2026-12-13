@@ -117,12 +117,15 @@ Exibe os dados diários disponíveis: dia/data, condição, mínima, máxima e p
 O mapa recebe uma tela própria e pode usar quase toda a largura disponível. Incluir:
 
 - Título “Radar de chuva”.
-- Controle de pausar/continuar a animação.
-- Horário do quadro exibido e indicação de previsão quando aplicável.
+- Mapa amplo, com controle de zoom e localização atual.
+- Painel escuro sobreposto na parte inferior do mapa, com cidade, horário do quadro e resumo da precipitação.
+- Linha do tempo de até duas horas, com intervalos de 15 minutos, intensidade prevista e controle de pausar/continuar.
+- Seleção de um horário pelo controle deslizante ou tocando em um intervalo; o quadro RainViewer mais próximo deve ser exibido no mapa.
+- Mensagens distintas para chuva em andamento, chuva prevista, ausência de precipitação e previsão indisponível.
 - Legenda simples para intensidade da chuva.
 - Créditos cartográficos exigidos pelo provedor.
 
-O mapa precisa recalcular seu tamanho após a troca de área, pois a biblioteca Leaflet pode ser montada enquanto o contêiner estava oculto. Ao abrir Radar, chamar `invalidateSize()` depois que a área estiver visível. Não recriar o mapa a cada visita se a instância existente continuar válida.
+O resumo e os pontos da linha do tempo usam a previsão `minutely_15` já carregada pelo Open-Meteo; os quadros do mapa continuam vindo do RainViewer. O mapa precisa recalcular seu tamanho após a troca de área, pois a biblioteca Leaflet pode ser montada enquanto o contêiner estava oculto. Ao abrir Radar, chamar `invalidateSize()` depois que a área estiver visível. Não recriar o mapa a cada visita se a instância existente continuar válida.
 
 ### 4.7 UV & Sol
 
