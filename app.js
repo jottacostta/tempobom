@@ -535,7 +535,8 @@ function renderDetailRows(data) {
   const c = data.current;
   const hIdx = nowHourIndex(data);
   const dew = data.hourly.dew_point_2m ? Math.round(data.hourly.dew_point_2m[hIdx]) : null;
-  const rain = (data.hourly.precipitation_probability || [])[hIdx] ?? 0;
+  const rain = escapeHtml((data.hourly.precipitation_probability || [])[hIdx] ?? 0);
+  const umidade = escapeHtml(c.relative_humidity_2m);
   const dir = typeof dirCompass === "function" ? dirCompass(c.wind_direction_10m) : "";
   const gust = c.wind_gusts_10m != null ? ` · rajadas até ${Math.round(c.wind_gusts_10m)} km/h` : "";
   const rows = [
@@ -543,8 +544,8 @@ function renderDetailRows(data) {
       body: `Chance de chuva na próxima hora: <strong>${rain}%</strong>.`, go: "hourly", goTxt: "Ver hora a hora" },
     { ico: "💨", label: "Vento", val: `${Math.round(c.wind_speed_10m)} km/h`,
       body: `${Math.round(c.wind_speed_10m)} km/h ${dir}${gust}.` },
-    { ico: "💧", label: "Umidade", val: `${c.relative_humidity_2m}%`,
-      body: `Umidade do ar: <strong>${c.relative_humidity_2m}%</strong>${dew != null ? ` · ponto de orvalho ${dew}°` : ""}.` },
+    { ico: "💧", label: "Umidade", val: `${umidade}%`,
+      body: `Umidade do ar: <strong>${umidade}%</strong>${dew != null ? ` · ponto de orvalho ${dew}°` : ""}.` },
     { ico: "🌬️", label: "Qualidade do ar", val: lastAqi ? `${lastAqi.aqi} · ${lastAqi.label}` : "—",
       body: lastAqi ? `Índice de qualidade do ar: <strong>${lastAqi.aqi}</strong> — ${lastAqi.label}.` : "Carregando…", go: "air", goTxt: "Ver detalhes" },
   ];
@@ -660,6 +661,13 @@ function textoData(iso) {
   if (isNaN(d)) return "";
   return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
+// Peso da severidade do INMET: Grande Perigo > Perigo > Perigo Potencial.
+function gravidade(a) {
+  const s = String(a.severidade || "").toLowerCase();
+  if (s.includes("grande")) return 3;
+  if (s.includes("potencial")) return 1;
+  return s.includes("perigo") ? 2 : (a.nivel || 0);
+}
 async function loadAlerts(lat, lon) {
   els.alertsSec.hidden = true;
   els.alerts.innerHTML = "";
@@ -677,11 +685,16 @@ async function loadAlerts(lat, lon) {
 
   if (!avisos || !avisos.length) {
     updateAlertSummary([]);
-    // "sem alertas" (consulta ok e vazia) mostra estado vazio; falha total não.
-    els.alertsEmpty.hidden = (avisos === null);
-    els.alertsEmpty.textContent = "Nenhum alerta ativo para esta localização.";
+    els.alertsEmpty.hidden = false;
+    if (avisos) {
+      els.alertsEmpty.textContent = "Nenhum alerta ativo para esta localização.";
+    } else { // falha total: avisa, para ninguém achar que não há perigo
+      els.alertsEmpty.innerHTML = `Não foi possível verificar os alertas agora. <button type="button" id="alertsRetry" class="link-btn">Tentar novamente</button>`;
+      $("alertsRetry").addEventListener("click", () => loadAlerts(lat, lon), { once: true });
+    }
     return;
   }
+  avisos.sort((a, b) => gravidade(b) - gravidade(a)); // mais grave primeiro
   renderAlerts(avisos);
   updateAlertSummary(avisos);
 }
@@ -698,12 +711,12 @@ function renderAlerts(avisos) {
     div.innerHTML = `
       <div class="alert-top">
         <span class="alert-ico">⚠️</span>
-        <span class="alert-title">${a.descricao}</span>
-        ${a.severidade ? `<span class="alert-sev">${a.severidade}</span>` : ""}
+        <span class="alert-title">${escapeHtml(a.descricao)}</span>
+        ${a.severidade ? `<span class="alert-sev">${escapeHtml(a.severidade)}</span>` : ""}
       </div>
       ${periodo ? `<div class="alert-when">${periodo}</div>` : ""}
-      ${risco ? `<div class="alert-risk">${risco}</div>` : ""}
-      ${instr ? `<details><summary>O que fazer</summary><p>${instr}</p></details>` : ""}`;
+      ${risco ? `<div class="alert-risk">${escapeHtml(risco)}</div>` : ""}
+      ${instr ? `<details><summary>O que fazer</summary><p>${escapeHtml(instr)}</p></details>` : ""}`;
     els.alerts.appendChild(div);
   });
   els.alertsSec.hidden = false;
@@ -726,10 +739,17 @@ const UF_POR_COD = { "11": "RO", "12": "AC", "13": "AM", "14": "RR", "15": "PA",
 function corNivel(n) { return n >= 3 ? "#FF0000" : n >= 2 ? "#FFA500" : "#FFFE00"; }
 function mapRadarAlerta(a) {
   return {
-    descricao: a.evento || "Aviso meteorológico", severidade: a.severidade || "",
+    descricao: a.evento || "Aviso meteorológico", severidade: a.severidade || "", nivel: a.nivel || 0,
     cor: corNivel(a.nivel || 1), inicio: a.inicio || null, fim: a.fim || null,
     riscos: a.riscos || [], instrucoes: a.instrucoes || [],
   };
+}
+const DIST_MAX_KM = 50; // além disso, é outra cidade com nome parecido
+function distanciaKm(lat1, lon1, lat2, lon2) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((lat2 - lat1) * rad / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin((lon2 - lon1) * rad / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
 }
 async function alertasRadar(lat, lon) {
   try {
@@ -742,10 +762,10 @@ async function alertasRadar(lat, lon) {
         const cs = (await rc.json()).cidades || [];
         let melhor = null, dist = Infinity;
         for (const c of cs) {
-          const dx = (c.latitude - lat), dy = (c.longitude - lon), d = dx * dx + dy * dy;
+          const d = distanciaKm(+lat, +lon, c.latitude, c.longitude);
           if (d < dist) { dist = d; melhor = c; }
         }
-        if (melhor) { ibge = melhor.ibge; uf = melhor.uf; }
+        if (melhor && dist <= DIST_MAX_KM) { ibge = melhor.ibge; uf = melhor.uf; }
       }
     }
     if (!ibge) return null; // não deu p/ resolver o município -> consulta indefinida
@@ -943,7 +963,7 @@ function renderDetails(data) {
     ["👁️", "Visibilidade", vis != null ? Math.round(vis / 1000) + " km" : "--"],
     ["💨", "Rajadas", c.wind_gusts_10m != null ? Math.round(c.wind_gusts_10m) + " km/h" : "--"],
     ["🧭", "Direção", c.wind_direction_10m != null ? dirCompass(c.wind_direction_10m) : "--"],
-    ["☁️", "Nebulosidade", c.cloud_cover != null ? c.cloud_cover + "%" : "--"],
+    ["☁️", "Nebulosidade", c.cloud_cover != null ? escapeHtml(c.cloud_cover) + "%" : "--"],
   ];
   els.detailsGrid.innerHTML = items.map(([e, l, v]) =>
     `<div class="detail"><span class="detail-ico">${e}</span><span class="detail-val">${v}</span><small>${l}</small></div>`).join("");
@@ -1092,7 +1112,7 @@ function renderFavs() {
   const favs = getFavs();
   if (!favs.length) { els.favsBar.hidden = true; els.favsBar.innerHTML = ""; return; }
   els.favsBar.innerHTML = favs.map((f, i) =>
-    `<button class="fav-chip" data-i="${i}">${f.name}<span class="fav-x" data-x="${i}">×</span></button>`).join("");
+    `<button class="fav-chip" data-i="${i}">${escapeHtml(f.name)}<span class="fav-x" data-x="${i}">×</span></button>`).join("");
   els.favsBar.hidden = false;
 }
 function updateSaveBtn() {
@@ -1188,12 +1208,12 @@ async function loadNews() {
     const r = await fetch(NOTICIAS_URL);
     if (!r.ok) throw 0;
     const d = await r.json();
-    const list = d.noticias || [];
+    const list = (d.noticias || []).filter((n) => /^https?:\/\//i.test(n.link)); // nada de "javascript:"
     if (!list.length) { els.newsSec.hidden = true; return; }
     els.news.innerHTML = list.map((n) => {
       const quando = tempoRelativo(n.pubDate);
       const meta = [n.source, quando].filter(Boolean).join(" · ");
-      return `<a class="news-item" href="${n.link}" target="_blank" rel="noopener">
+      return `<a class="news-item" href="${escapeHtml(n.link)}" target="_blank" rel="noopener">
         <div class="news-title">${escapeHtml(n.title)}</div>
         <div class="news-meta"><span class="news-src">${escapeHtml(n.source || "")}</span><span>${quando}</span></div>
       </a>`;

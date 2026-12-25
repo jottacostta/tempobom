@@ -2,6 +2,7 @@
 // Monta a mensagem (alerta do INMET ou resumo do dia) e envia para os inscritos.
 const webpush = require("web-push");
 const { getStore } = require("@netlify/blobs");
+const { endpointValido } = require("./validar");
 
 const SITE = process.env.URL || "https://tempobom.netlify.app";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
@@ -89,7 +90,7 @@ async function enviarParaTodos(mensagemFixa) {
   for (const b of blobs) {
     let reg;
     try { reg = await store.get(b.key, { type: "json" }); } catch { continue; }
-    if (!reg || !reg.subscription) continue;
+    if (!reg || !reg.subscription || !endpointValido(reg.subscription.endpoint)) continue;
 
     const msg = mensagemFixa || (await montarMensagem(reg.loc));
     if (!msg) continue;
