@@ -39,6 +39,14 @@ function pointInGeometry(lon, lat, geom) {
   return false;
 }
 
+// Peso da severidade do INMET: Grande Perigo > Perigo > Perigo Potencial.
+function gravidade(severidade) {
+  const s = String(severidade || "").toLowerCase();
+  if (s.includes("grande")) return 3;
+  if (s.includes("potencial")) return 1;
+  return s.includes("perigo") ? 2 : 0;
+}
+
 function normalizar(aviso) {
   return {
     descricao: aviso.descricao || "Aviso meteorológico",
@@ -83,7 +91,8 @@ exports.handler = async (event) => {
         if (a.fim && (!g.fim || a.fim > g.fim)) g.fim = a.fim;
       }
     }
-    const avisos = Object.values(grupos);
+    // Mais grave primeiro: o resumo do app e o push usam só o primeiro aviso.
+    const avisos = Object.values(grupos).sort((a, b) => gravidade(b.severidade) - gravidade(a.severidade));
 
     return {
       statusCode: 200,

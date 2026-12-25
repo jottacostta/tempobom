@@ -3,6 +3,9 @@
 // POST  {subscription, loc:{lat,lon,name}}  -> cria/atualiza
 // DELETE {endpoint}                          -> remove
 const { storePush } = require("./lib/push");
+const { limparInscricao, limparLocal } = require("./lib/validar");
+
+const TAMANHO_MAX = 8192; // uma inscrição real tem menos de 2 KB
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -19,8 +22,11 @@ function keyFor(endpoint) {
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return { statusCode: 204, headers: CORS, body: "" };
 
+  if ((event.body || "").length > TAMANHO_MAX) {
+    return { statusCode: 413, headers: CORS, body: JSON.stringify({ erro: "dados grandes demais" }) };
+  }
   let body = {};
-  try { body = JSON.parse(event.body || "{}"); } catch { /* vazio */ }
+  try { body = JSON.parse(event.body || "{}") || {}; } catch { /* vazio */ }
   const store = storePush();
 
   try {
@@ -32,11 +38,10 @@ exports.handler = async (event) => {
     }
 
     if (event.httpMethod === "POST") {
-      const sub = body.subscription;
-      const loc = body.loc || null;
-      if (!sub || !sub.endpoint) {
-        return { statusCode: 400, headers: CORS, body: JSON.stringify({ erro: "subscription ausente" }) };
-      }
+      const sub = limparInscricao(body.subscription);
+      if (!sub) return { statusCode: 400, headers: CORS, body: JSON.stringify({ erro: "subscription inválida" }) };
+      const loc = body.loc ? limparLocal(body.loc) : null;
+      if (body.loc && !loc) return { statusCode: 400, headers: CORS, body: JSON.stringify({ erro: "loc inválido" }) };
       const registro = { subscription: sub, loc, atualizado: new Date().toISOString() };
       await store.setJSON(keyFor(sub.endpoint), registro);
       return { statusCode: 200, headers: CORS, body: JSON.stringify({ ok: true }) };
