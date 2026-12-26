@@ -86,6 +86,11 @@ const els = {
 let currentData = null;
 let currentLoc = null;
 
+// A Open-Meteo devolve horários na hora local da cidade, sem fuso ("2026-12-26T14:00").
+// Para mostrar, usa o próprio texto; para comparar com o relógio, converte aqui.
+function instante(data, iso) { return Date.parse(iso + "Z") - (data.utc_offset_seconds || 0) * 1000; }
+function horaDe(iso) { return iso.slice(11, 16); }
+
 // utilitário de hora
 function hhmm(d) { return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
 
@@ -180,18 +185,21 @@ async function pushSubscribe() {
 }
 async function enviarInscricao(sub) {
   const loc = currentLoc ? { lat: currentLoc.lat, lon: currentLoc.lon, name: currentLoc.name } : null;
-  await fetch(SUBSCRIBE_URL, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ subscription: sub, loc }),
-  });
+  let ok = false;
+  try {
+    ok = (await fetch(SUBSCRIBE_URL, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ subscription: sub, loc }),
+    })).ok;
+  } catch { /* sem rede */ }
+  if (!ok) throw Object.assign(new Error("inscrição não gravada"), { servidor: true });
 }
-// Atualiza o local no servidor quando o usuário troca de cidade.
+// Atualiza o local no servidor quando o usuário troca de cidade (e refaz a
+// inscrição, se o navegador a descartou ou se a ativação tinha falhado).
 async function syncPushLocation() {
   if (!notifyEnabled()) return;
   try {
-    const reg = await navigator.serviceWorker.ready;
-    const sub = await reg.pushManager.getSubscription();
-    if (sub) await enviarInscricao(sub);
+    await pushSubscribe();
   } catch {}
 }
 
@@ -209,8 +217,9 @@ els.notifyBtn.addEventListener("click", async () => {
       const reg = await navigator.serviceWorker.ready;
       const sub = await reg.pushManager.getSubscription();
       if (sub) {
+        // primeiro no aparelho: assim funciona até sem internet
+        try { await sub.unsubscribe(); } catch {}
         await fetch(SUBSCRIBE_URL, { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: sub.endpoint }) });
-        await sub.unsubscribe();
       }
     } catch {}
     return;
@@ -239,8 +248,10 @@ els.notifyBtn.addEventListener("click", async () => {
     notifyToast("Notificações ativadas! Você receberá alertas e o resumo do dia.", "ok");
     sendNotify("🔔 Tudo pronto!", "Você será avisado sobre alertas de tempo severo, chuva a caminho e o resumo diário — mesmo com o app fechado.", "tb-welcome");
   } catch (e) {
-    // sem push (ex.: iOS fora do modo instalado): mantém avisos com o app aberto
-    notifyToast("Avisos ativados enquanto o app estiver aberto. Para receber com o app fechado, instale o app (⬇).", "ok");
+    // sem servidor ou sem push (ex.: iOS fora do modo instalado): mantém avisos com o app aberto
+    notifyToast(e.servidor
+      ? "Por enquanto, só avisos com o app aberto: o servidor não respondeu. Vamos tentar de novo quando você abrir o app."
+      : "Avisos ativados enquanto o app estiver aberto. Para receber com o app fechado, instale o app (⬇).", e.servidor ? "erro" : "ok");
   }
   if (currentData && currentLoc) maybeNotifyWeather(currentData, currentLoc.name);
 });
@@ -287,8 +298,8 @@ function maybeNotifyWeather(data, name) {
   for (let i = start + 1; i < limite; i++) {
     const prob = h.precipitation_probability[i] ?? 0;
     if (prob >= 70) {
-      const hora = String(new Date(h.time[i]).getHours()).padStart(2, "0");
-      const key = "chuva-" + new Date(h.time[i]).toISOString().slice(0, 13);
+      const hora = h.time[i].slice(11, 13);
+      const key = "chuva-" + h.time[i].slice(0, 13);
       if (!notifiedToday(key)) {
         sendNotify(`🌧️ Chuva a caminho em ${local}`, `${prob}% de chance de chuva por volta das ${hora}h. Leve o guarda-chuva!`, "tb-chuva");
         marcarNotificado(key);
@@ -344,20 +355,25 @@ els.themeBtn.addEventListener("click", () => {
 
 // ---------- busca de cidade (autocomplete) ----------
 let sugTimer = null;
+let sugPedido = 0; // muda a cada tecla/busca: resposta de um pedido antigo é ignorada
+function cancelarSugestoes() { clearTimeout(sugTimer); sugPedido++; }
 els.input.addEventListener("input", () => {
-  clearTimeout(sugTimer);
+  cancelarSugestoes();
   const q = els.input.value.trim();
   if (q.length < 2) { hideSuggestions(); return; }
   sugTimer = setTimeout(() => fetchSuggestions(q), 300);
 });
 
 async function fetchSuggestions(q) {
+  const meu = sugPedido;
   try {
     // Busca em paralelo: municípios BR (RadarMeteorológico, com IBGE) + global (Open-Meteo).
     const [br, mundo] = await Promise.all([
       fetch(`${RADAR_BASE}/cidades?q=${encodeURIComponent(q)}`).then((r) => r.ok ? r.json() : null).catch(() => null),
       fetch(`${GEO_URL}?name=${encodeURIComponent(q)}&count=6&language=pt&format=json`).then((r) => r.json()).catch(() => null),
     ]);
+
+    if (meu !== sugPedido) return;
 
     const lista = [];
     const vistos = new Set();   // chave genérica nome|uf
@@ -381,7 +397,7 @@ async function fetchSuggestions(q) {
     });
 
     renderSuggestions(lista.slice(0, 7));
-  } catch { hideSuggestions(); }
+  } catch { if (meu === sugPedido) hideSuggestions(); }
 }
 
 function renderSuggestions(list) {
@@ -400,7 +416,7 @@ function renderSuggestions(list) {
   });
   els.sug.hidden = false;
 }
-function hideSuggestions() { els.sug.hidden = true; els.sug.innerHTML = ""; }
+function hideSuggestions() { cancelarSugestoes(); els.sug.hidden = true; els.sug.innerHTML = ""; }
 document.addEventListener("click", (e) => {
   if (!els.form.contains(e.target)) hideSuggestions();
 });
@@ -446,11 +462,15 @@ els.geoBtn.addEventListener("click", () => {
 });
 
 // ---------- carregar previsão ----------
+let pedidoAtual = 0;    // número da última cidade pedida: respostas de pedidos antigos são ignoradas
+let carregadoEm = 0;    // quando a previsão da tela chegou
+let ultimaTentativa = 0;
 async function loadWeather(lat, lon, name, region, ibge) {
+  const meu = ++pedidoAtual;
+  ultimaTentativa = Date.now();
   showError(null);
   els.content.classList.add("loading");
   try {
-    currentLoc = { lat: +lat, lon: +lon, name, region, ibge: ibge || null };
     const params = new URLSearchParams({
       latitude: lat, longitude: lon,
       current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,surface_pressure,cloud_cover,wind_direction_10m",
@@ -459,7 +479,17 @@ async function loadWeather(lat, lon, name, region, ibge) {
       minutely_15: "precipitation",
       timezone: "auto", forecast_days: "14",
     });
-    const data = await (await fetch(`${FORECAST_URL}?${params}`)).json();
+    const r = await fetch(`${FORECAST_URL}?${params}`);
+    const data = r.ok ? await r.json() : null;
+    if (meu !== pedidoAtual) return;
+    if (!data || !data.current) {
+      showError("O serviço de previsão está fora do ar agora. Tente de novo em alguns minutos.");
+      return;
+    }
+    // só troca de cidade depois que a previsão dela chegou
+    currentLoc = { lat: +lat, lon: +lon, name, region, ibge: ibge || null };
+    carregadoEm = Date.now();
+    lastAqi = null;
     render(data, name, region);
     maybeNotifyWeather(data, name);
     syncPushLocation();
@@ -468,11 +498,30 @@ async function loadWeather(lat, lon, name, region, ibge) {
     loadAlerts(lat, lon);
     try { localStorage.setItem("tb-last", JSON.stringify({ lat, lon, name, region, ibge: ibge || null })); } catch {}
   } catch {
-    showError("Não foi possível carregar a previsão. Verifique sua conexão.");
+    if (meu === pedidoAtual) showError("Não foi possível carregar a previsão. Verifique sua conexão.");
   } finally {
-    els.content.classList.remove("loading");
+    if (meu === pedidoAtual) els.content.classList.remove("loading");
   }
 }
+
+// ---------- idade dos dados ----------
+const IDADE_MAX = 30 * 60000;       // depois disso, busca a previsão de novo
+const ENTRE_TENTATIVAS = 5 * 60000; // se falhar, espera isto para insistir
+function mostrarIdade() {
+  const min = Math.floor((Date.now() - carregadoEm) / 60000);
+  const idade = min < 2 ? "agora" : min < 60 ? `há ${min} min` : min < 1440 ? `há ${Math.floor(min / 60)} h` : `há ${Math.floor(min / 1440)} d`;
+  els.updated.textContent = `Atualizado ${idade} · ${currentLoc.region || ""}`;
+}
+function conferirIdade() {
+  if (!currentData || document.hidden) return;
+  mostrarIdade();
+  if (Date.now() - carregadoEm > IDADE_MAX && Date.now() - ultimaTentativa > ENTRE_TENTATIVAS) {
+    const l = currentLoc;
+    loadWeather(l.lat, l.lon, l.name, l.region, l.ibge);
+  }
+}
+document.addEventListener("visibilitychange", conferirIdade);
+setInterval(conferirIdade, 60000);
 
 function render(data, name, region) {
   currentData = data;
@@ -486,7 +535,7 @@ function render(data, name, region) {
   els.dailySec.hidden = false;
 
   els.place.textContent = region ? `${name}` : name;
-  els.updated.textContent = "Atualizado agora · " + (region || "");
+  mostrarIdade();
   els.currentIcon.textContent = info.icon;
   els.temp.textContent = Math.round(c.temperature_2m);
   els.desc.textContent = info.desc;
@@ -530,7 +579,7 @@ function renderScene(data) {
 }
 
 // ---------- linhas de detalhe expansíveis ----------
-let lastAqi = null;
+let lastAqi = null; // null = carregando; false = indisponível
 function renderDetailRows(data) {
   const c = data.current;
   const hIdx = nowHourIndex(data);
@@ -547,7 +596,7 @@ function renderDetailRows(data) {
     { ico: "💧", label: "Umidade", val: `${umidade}%`,
       body: `Umidade do ar: <strong>${umidade}%</strong>${dew != null ? ` · ponto de orvalho ${dew}°` : ""}.` },
     { ico: "🌬️", label: "Qualidade do ar", val: lastAqi ? `${lastAqi.aqi} · ${lastAqi.label}` : "—",
-      body: lastAqi ? `Índice de qualidade do ar: <strong>${lastAqi.aqi}</strong> — ${lastAqi.label}.` : "Carregando…", go: "air", goTxt: "Ver detalhes" },
+      body: lastAqi ? `Índice de qualidade do ar: <strong>${lastAqi.aqi}</strong> — ${lastAqi.label}.` : lastAqi === false ? "Indisponível para este local agora." : "Carregando…", go: "air", goTxt: "Ver detalhes" },
   ];
   els.detailRows.innerHTML = rows.map((r) => `
     <div class="drow-wrap">
@@ -578,7 +627,7 @@ function nowHourIndex(data) {
   const times = data.hourly.time || [];
   const now = Date.now();
   for (let i = 0; i < times.length; i++) {
-    if (new Date(times[i]).getTime() >= now - 3600000) return i;
+    if (instante(data, times[i]) >= now - 3600000) return i;
   }
   return 0;
 }
@@ -595,8 +644,7 @@ function renderHourly(data) {
   els.hourly.innerHTML = "";
   let periodoAtual = null;
   for (let i = start; i < Math.min(start + 24, h.time.length); i++) {
-    const d = new Date(h.time[i]);
-    const hora = d.getHours();
+    const hora = +h.time[i].slice(11, 13);
     const [nomePer, icoPer] = periodoDoDia(hora);
     if (nomePer !== periodoAtual) { // cabeçalho do período
       periodoAtual = nomePer;
@@ -669,6 +717,7 @@ function gravidade(a) {
   return s.includes("perigo") ? 2 : (a.nivel || 0);
 }
 async function loadAlerts(lat, lon) {
+  const meu = pedidoAtual;
   els.alertsSec.hidden = true;
   els.alerts.innerHTML = "";
   els.alertsEmpty.hidden = true;
@@ -681,7 +730,9 @@ async function loadAlerts(lat, lon) {
   } catch { /* cai no fallback */ }
 
   // 2) Fallback: RadarMeteorológico (quando a função própria está indisponível).
+  if (meu !== pedidoAtual) return; // já trocou de cidade
   if (avisos === null) avisos = await alertasRadar(lat, lon);
+  if (meu !== pedidoAtual) return;
 
   if (!avisos || !avisos.length) {
     updateAlertSummary([]);
@@ -800,12 +851,21 @@ function aqiCategory(v) {
   return ["Péssima", "#a855f7", "#ffffff"];
 }
 async function loadAqi(lat, lon) {
+  const meu = pedidoAtual;
   els.airEmpty.hidden = true;
+  els.aqiSec.hidden = true;
+  const indisponivel = () => {
+    if (meu !== pedidoAtual) return;
+    lastAqi = false;
+    els.airEmpty.hidden = false;
+    if (currentData) renderDetailRows(currentData);
+  };
   try {
     const p = new URLSearchParams({ latitude: lat, longitude: lon, current: "european_aqi,pm2_5,pm10", timezone: "auto" });
     const d = await (await fetch(`${AQI_URL}?${p}`)).json();
+    if (meu !== pedidoAtual) return;
     const c = d.current;
-    if (!c || c.european_aqi == null) { els.aqiSec.hidden = true; els.airEmpty.hidden = false; return; }
+    if (!c || c.european_aqi == null) { indisponivel(); return; }
     const [label, bg, fg] = aqiCategory(c.european_aqi);
     els.aqiBadge.textContent = Math.round(c.european_aqi);
     els.aqiBadge.style.background = bg;
@@ -816,7 +876,7 @@ async function loadAqi(lat, lon) {
     els.aqiSec.hidden = false;
     lastAqi = { aqi: Math.round(c.european_aqi), label };
     if (currentData) renderDetailRows(currentData); // atualiza a linha de qualidade do ar
-  } catch { els.aqiSec.hidden = true; els.airEmpty.hidden = false; }
+  } catch { indisponivel(); }
 }
 
 // ---------- radar de chuva (RainViewer + Leaflet) ----------
@@ -862,8 +922,7 @@ function showRadarFrame(i) {
   const f = radar.frames[i];
   if (f) {
     const d = new Date(f.time * 1000);
-    const hhmm = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-    els.radarTime.textContent = hhmm + (i >= radar.pastLen ? " · previsão" : "");
+    els.radarTime.textContent = hhmm(d) + (i >= radar.pastLen ? " · previsão" : "");
   }
 }
 function startRadar() {
@@ -898,9 +957,9 @@ function renderMinutecast(data) {
   if (!m || !m.time || !m.precipitation) { els.minutecastSec.hidden = true; return; }
   const now = Date.now();
   let start = 0;
-  for (let i = 0; i < m.time.length; i++) { if (new Date(m.time[i]).getTime() >= now - 15 * 60000) { start = i; break; } }
+  for (let i = 0; i < m.time.length; i++) { if (instante(data, m.time[i]) >= now - 15 * 60000) { start = i; break; } }
   const slice = [];
-  for (let i = start; i < Math.min(start + 8, m.time.length); i++) slice.push({ t: new Date(m.time[i]), p: m.precipitation[i] ?? 0 });
+  for (let i = start; i < Math.min(start + 8, m.time.length); i++) slice.push({ t: instante(data, m.time[i]), hora: horaDe(m.time[i]), p: m.precipitation[i] ?? 0 });
   if (!slice.length) { els.minutecastSec.hidden = true; return; }
 
   const rainingNow = slice[0].p >= 0.1;
@@ -908,11 +967,11 @@ function renderMinutecast(data) {
   if (rainingNow) {
     const stop = slice.findIndex((s) => s.p < 0.1);
     if (stop === -1) { text = "Chuva pelas próximas 2 horas."; ico = "🌧️"; }
-    else { text = `A chuva deve parar por volta de ${hhmm(slice[stop].t)}.`; ico = "🌦️"; }
+    else { text = `A chuva deve parar por volta de ${slice[stop].hora}.`; ico = "🌦️"; }
   } else {
     const begin = slice.findIndex((s) => s.p >= 0.1);
     if (begin === -1) { text = "Sem chuva prevista nas próximas 2 horas."; ico = "☀️"; }
-    else { const mins = Math.round((slice[begin].t - slice[0].t) / 60000); text = `Chuva deve começar em ~${mins} min (${hhmm(slice[begin].t)}).`; ico = "🌧️"; }
+    else { const mins = Math.round((slice[begin].t - slice[0].t) / 60000); text = `Chuva deve começar em ~${mins} min (${slice[begin].hora}).`; ico = "🌧️"; }
   }
   els.mcIco.textContent = ico;
   els.mcText.textContent = text;
@@ -920,9 +979,9 @@ function renderMinutecast(data) {
   els.mcBars.innerHTML = slice.map((s) => {
     const h = Math.round((s.p / maxP) * 100);
     const on = s.p >= 0.1;
-    return `<div class="mc-bar" title="${hhmm(s.t)} · ${s.p.toFixed(1)}mm"><span style="height:${on ? Math.max(h, 10) : 3}%"></span></div>`;
+    return `<div class="mc-bar" title="${s.hora} · ${s.p.toFixed(1)}mm"><span style="height:${on ? Math.max(h, 10) : 3}%"></span></div>`;
   }).join("");
-  els.mcEnd.textContent = hhmm(slice[slice.length - 1].t);
+  els.mcEnd.textContent = slice[slice.length - 1].hora;
   els.minutecastSec.hidden = false;
 }
 
@@ -994,14 +1053,14 @@ function renderSunMoon(data) {
   const d = data.daily;
   const sr = d.sunrise && d.sunrise[0], ss = d.sunset && d.sunset[0];
   if (!sr || !ss) { els.sunmoonSec.hidden = true; return; }
-  const srD = new Date(sr), ssD = new Date(ss);
-  els.sunrise.textContent = hhmm(srD);
-  els.sunset.textContent = hhmm(ssD);
+  const nasce = instante(data, sr), poe = instante(data, ss);
+  els.sunrise.textContent = horaDe(sr);
+  els.sunset.textContent = horaDe(ss);
   const dl = d.daylight_duration && d.daylight_duration[0];
   if (dl) { els.daylight.textContent = `${Math.floor(dl / 3600)}h ${Math.round((dl % 3600) / 60)}min`; }
   const [em, nm] = moonPhase(new Date());
   els.moonEmoji.textContent = em; els.moonName.textContent = nm;
-  let prog = (Date.now() - srD.getTime()) / (ssD.getTime() - srD.getTime());
+  let prog = (Date.now() - nasce) / (poe - nasce);
   prog = Math.max(0, Math.min(1, prog));
   els.sunArc.innerHTML = sunArcSVG(prog);
   els.sunmoonSec.hidden = false;
@@ -1171,7 +1230,8 @@ async function shareCard() {
   if (!blob) return;
   const file = new File([blob], "tempobom.png", { type: "image/png" });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: "Tempo Bom", text: `Previsão de ${currentLoc.name} — tempobom.netlify.app` }); return; } catch {}
+    try { await navigator.share({ files: [file], title: "Tempo Bom", text: `Previsão de ${currentLoc.name} — tempobom.netlify.app` }); return; }
+    catch (e) { if (e.name === "AbortError") return; } // a pessoa desistiu: não baixa
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a"); a.href = url; a.download = "tempobom.png"; a.click();

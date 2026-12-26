@@ -24,7 +24,12 @@ const WMO = {
   82: "Pancadas fortes", 85: "Pancadas de neve", 86: "Pancadas de neve fortes", 95: "Tempestade",
   96: "Tempestade com granizo", 99: "Tempestade forte com granizo",
 };
-const WMO_ICON = (c) => (c >= 95 ? "⛈️" : c >= 71 && c <= 86 ? "🌨️" : c >= 51 ? "🌧️" : c === 3 ? "☁️" : c >= 1 ? "⛅" : "☀️");
+const NEVE = [71, 73, 75, 77, 85, 86]; // 80 a 82 são pancadas de chuva
+const WMO_ICON = (c) => (c >= 95 ? "⛈️" : NEVE.includes(c) ? "🌨️" : c >= 51 ? "🌧️" : c >= 45 ? "🌫️" : c === 3 ? "☁️" : c >= 1 ? "⛅" : "☀️");
+
+const ESPERA_MAX = 8000;       // ms por consulta/envio: um serviço lento não trava os demais
+const VALIDADE = 12 * 3600;    // s: aviso não entregue em 12 h já não vale para hoje
+const ENVIOS_JUNTOS = 10;
 
 function configurarVapid() {
   const pub = process.env.VAPID_PUBLIC;
@@ -41,7 +46,7 @@ async function montarMensagem(loc) {
 
   // 1) Alerta do INMET (usa nossa própria função já publicada)
   try {
-    const ra = await fetch(`${SITE}/.netlify/functions/alertas?lat=${loc.lat}&lon=${loc.lon}`);
+    const ra = await fetch(`${SITE}/.netlify/functions/alertas?lat=${loc.lat}&lon=${loc.lon}`, { signal: AbortSignal.timeout(ESPERA_MAX) });
     if (ra.ok) {
       const da = await ra.json();
       const a = (da.avisos || [])[0];
@@ -63,7 +68,7 @@ async function montarMensagem(loc) {
       daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
       timezone: "auto", forecast_days: "1",
     });
-    const r = await fetch(`${FORECAST_URL}?${p}`);
+    const r = await fetch(`${FORECAST_URL}?${p}`, { signal: AbortSignal.timeout(ESPERA_MAX) });
     if (!r.ok) return null;
     const d = (await r.json()).daily;
     if (!d || !d.temperature_2m_max) return null;
@@ -87,17 +92,27 @@ async function enviarParaTodos(mensagemFixa) {
   const { blobs } = await store.list();
   let enviados = 0, removidos = 0, falhas = 0;
 
-  for (const b of blobs) {
+  // Quem está no mesmo local recebe a mesma mensagem: consulta uma vez só.
+  const mensagens = new Map();
+  function mensagemDo(loc) {
+    if (!loc) return null;
+    const chave = `${Number(loc.lat).toFixed(2)},${Number(loc.lon).toFixed(2)},${loc.name}`;
+    if (!mensagens.has(chave)) mensagens.set(chave, montarMensagem(loc));
+    return mensagens.get(chave);
+  }
+
+  async function enviarPara(b) {
     let reg;
-    try { reg = await store.get(b.key, { type: "json" }); } catch { continue; }
-    if (!reg || !reg.subscription || !endpointValido(reg.subscription.endpoint)) continue;
+    try { reg = await store.get(b.key, { type: "json" }); } catch { return; }
+    if (!reg || !reg.subscription || !endpointValido(reg.subscription.endpoint)) return;
 
-    const msg = mensagemFixa || (await montarMensagem(reg.loc));
-    if (!msg) continue;
+    const msg = mensagemFixa || (await mensagemDo(reg.loc));
+    if (!msg) return;
 
-    const payload = JSON.stringify({ title: msg.title, body: msg.body, tag: msg.tag || "tb", url: SITE });
+    const tag = msg.tag || "tb";
+    const payload = JSON.stringify({ title: msg.title, body: msg.body, tag, url: SITE });
     try {
-      await webpush.sendNotification(reg.subscription, payload);
+      await webpush.sendNotification(reg.subscription, payload, { TTL: VALIDADE, topic: tag, timeout: ESPERA_MAX });
       enviados++;
     } catch (err) {
       if (err && (err.statusCode === 404 || err.statusCode === 410)) {
@@ -105,6 +120,10 @@ async function enviarParaTodos(mensagemFixa) {
       } else { falhas++; }
     }
   }
+
+  // Vários envios ao mesmo tempo, para todos receberem antes do limite de tempo da função.
+  const fila = blobs.values();
+  await Promise.all(Array.from({ length: ENVIOS_JUNTOS }, async () => { for (const b of fila) await enviarPara(b); }));
   return { total: blobs.length, enviados, removidos, falhas };
 }
 

@@ -15,7 +15,7 @@ before(async () => {
   servidor = http.createServer((req, res) => {
     let p = new URL(req.url, "http://x").pathname;
     if (p.startsWith("/.netlify/")) {
-      const { status = 200, corpo } = funcoes(p);
+      const { status = 200, corpo } = funcoes(p, req.method);
       res.writeHead(status, { "Content-Type": "application/json" });
       return res.end(JSON.stringify(corpo));
     }
@@ -34,13 +34,15 @@ before(async () => {
 });
 after(async () => { await navegador?.close(); servidor?.closeAllConnections(); servidor?.close(); });
 
-function previsao() {
-  const d0 = Math.floor(Date.now() / 864e5) * 864e5;
+// fusoH: diferença da cidade para UTC; os horários vêm na hora local da cidade, como na Open-Meteo.
+function previsao({ fusoH = 0, temp = 25 } = {}) {
+  const d0 = Math.floor((Date.now() + fusoH * 36e5) / 864e5) * 864e5;
   const serie = (n, passo, corte = 16) => Array.from({ length: n }, (_, i) => new Date(d0 + i * passo).toISOString().slice(0, corte));
   const H = serie(336, 36e5), M = serie(192, 9e5), D = serie(14, 864e5, 10);
   const f = (a, v) => a.map(() => v);
   return {
-    current: { temperature_2m: 25, relative_humidity_2m: 50, apparent_temperature: 26, is_day: 1, precipitation: 0, weather_code: 1, wind_speed_10m: 5, wind_gusts_10m: 9, surface_pressure: 1000, cloud_cover: 5, wind_direction_10m: 90 },
+    utc_offset_seconds: fusoH * 3600,
+    current: { temperature_2m: temp, relative_humidity_2m: 50, apparent_temperature: 26, is_day: 1, precipitation: 0, weather_code: 1, wind_speed_10m: 5, wind_gusts_10m: 9, surface_pressure: 1000, cloud_cover: 5, wind_direction_10m: 90 },
     hourly: { time: H, temperature_2m: f(H, 25), weather_code: f(H, 1), precipitation_probability: f(H, 0), is_day: f(H, 1), uv_index: f(H, 1), dew_point_2m: f(H, 1), visibility: f(H, 9000) },
     daily: { time: D, weather_code: f(D, 1), temperature_2m_max: f(D, 28), temperature_2m_min: f(D, 20), precipitation_probability_max: f(D, 0), precipitation_sum: f(D, 0), uv_index_max: f(D, 3), sunrise: D.map((x) => x + "T06:00"), sunset: D.map((x) => x + "T18:00"), daylight_duration: f(D, 43200), wind_speed_10m_max: f(D, 5) },
     minutely_15: { time: M, precipitation: f(M, 0) },
@@ -48,18 +50,27 @@ function previsao() {
 }
 
 // radar: respostas da API do RadarMeteorológico (null = fora do ar)
-async function abrir(t, { sw = false, radar = null, clima = previsao() } = {}) {
-  const ctx = await navegador.newContext({ serviceWorkers: sw ? "allow" : "block" });
+// clima: previsão, ou função (latitude) => previsão / { status } / promessa. ar: idem para a qualidade do ar.
+async function abrir(t, { sw = false, radar = null, clima = previsao(), ar = null, fuso, preparar, relogio } = {}) {
+  const ctx = await navegador.newContext({ serviceWorkers: sw ? "allow" : "block", timezoneId: fuso });
   t.after(() => ctx.close());
-  await ctx.route((u) => !u.href.startsWith(base), (rota) => {
+  await ctx.route((u) => !u.href.startsWith(base), async (rota) => {
     const u = new URL(rota.request().url());
     const json = (o) => rota.fulfill({ json: o, headers: { "Access-Control-Allow-Origin": "*" } });
-    if (u.host === "api.open-meteo.com") return json(clima);
+    const lat = +u.searchParams.get("latitude");
+    if (u.host === "api.open-meteo.com") {
+      const c = typeof clima === "function" ? await clima(lat) : clima;
+      if (c === null) return rota.abort();
+      return c.status ? rota.fulfill({ status: c.status, json: { error: true }, headers: { "Access-Control-Allow-Origin": "*" } }) : json(c);
+    }
+    if (ar && u.host.startsWith("air-quality")) { const a = ar(lat); return a ? json(a) : rota.abort(); }
     if (radar && u.pathname.endsWith("/cidades")) return json({ cidades: radar.cidades });
     if (radar && u.pathname.endsWith("/alertas")) return json({ alertas: radar.alertas });
     return rota.abort();
   });
   const pg = await ctx.newPage();
+  if (preparar) await pg.addInitScript(preparar);
+  if (relogio) await pg.clock.install();
   await pg.goto(base + "/");
   return pg;
 }
@@ -163,4 +174,166 @@ test("texto de fora nunca vira código na página", async (t) => {
   assert.equal(await pg.locator("img[src=x]").count(), 0);
   assert.equal(await pg.locator('a[href^="javascript"]').count(), 0);
   assert.equal(await pg.locator(".news-item", { hasText: "boa" }).getAttribute("href"), "https://exemplo.com/a?b=1&c=2");
+});
+
+const horaEm = (fusoH, ms = Date.now()) => new Date(ms + fusoH * 36e5).toISOString().slice(11, 16);
+
+test("cidade em outro fuso mostra a hora de lá", async (t) => {
+  funcoes = semAvisos;
+  const clima = previsao({ fusoH: 9 }); // Tóquio
+  // chuva daqui a ~1h, na hora local da cidade
+  const alvo = Date.now() + 36e5;
+  const i = clima.minutely_15.time.findIndex((x) => Date.parse(x + "Z") - 9 * 36e5 >= alvo);
+  clima.minutely_15.precipitation[i] = 1;
+  const pg = await abrir(t, { clima, fuso: "America/Sao_Paulo" });
+  const antes = horaEm(9).slice(0, 2);
+  await carregar(pg, 2, 0, "Tóquio");
+  const depois = horaEm(9).slice(0, 2);
+  assert.ok([antes + "h", depois + "h"].includes(await pg.textContent(".hr-time")));
+  const mc = await pg.textContent("#mcText");
+  assert.ok(mc.includes(`(${clima.minutely_15.time[i].slice(11)})`), mc);
+  assert.equal(await pg.textContent("#sunrise"), "06:00");
+  const esperado = Math.max(0, Math.min(1, (Date.now() + 9 * 36e5 - Date.parse(clima.daily.sunrise[0] + "Z")) / (12 * 36e5)));
+  const x = +(await pg.locator("#sunArc circle").getAttribute("cx"));
+  assert.ok(Math.abs(x - (130 - 120 * Math.cos(Math.PI * esperado))) < 2, `sol em ${x}`);
+});
+
+test("trocar de cidade rápido não mistura os dados", async (t) => {
+  funcoes = semAvisos;
+  const clima = async (lat) => { if (lat === 1) await new Promise((r) => setTimeout(r, 500)); return previsao({ temp: lat === 1 ? 11 : 22 }); };
+  const pg = await abrir(t, { clima });
+  await pg.evaluate(() => Promise.all([loadWeather(1, 0, "A", "X"), loadWeather(2, 0, "B", "X")]));
+  assert.deepEqual(await pg.evaluate(() => [els.place.textContent, els.temp.textContent, currentLoc.name, JSON.parse(localStorage.getItem("tb-last")).name]), ["B", "22", "B", "B"]);
+  assert.equal(await pg.evaluate(() => els.content.classList.contains("loading")), false);
+});
+
+test("erro do serviço não culpa a conexão nem estraga a cidade na tela", async (t) => {
+  funcoes = semAvisos;
+  const pg = await abrir(t, { clima: (lat) => (lat === 9 ? { status: 429 } : lat === 8 ? null : previsao()) });
+  await carregar(pg, 2, 0, "Boa");
+  await pg.evaluate(() => loadWeather(9, 0, "Ruim", "X"));
+  const msg = await pg.textContent("#error");
+  assert.match(msg, /serviço de previsão/);
+  assert.doesNotMatch(msg, /conexão/);
+  assert.deepEqual(await pg.evaluate(() => [els.place.textContent, currentLoc.name, currentData.current.temperature_2m]), ["Boa", "Boa", 25]);
+  await pg.evaluate(() => loadWeather(8, 0, "SemRede", "X"));
+  assert.match(await pg.textContent("#error"), /conexão/);
+});
+
+test("qualidade do ar da cidade anterior não fica na tela", async (t) => {
+  funcoes = semAvisos;
+  const pg = await abrir(t, { ar: (lat) => (lat === 3 ? { current: { european_aqi: 85 } } : null) });
+  await pg.evaluate(() => loadWeather(3, 0, "Poluída", "X"));
+  await pg.waitForFunction(() => /85/.test(els.detailRows.textContent));
+  await pg.evaluate(() => loadWeather(2, 0, "Limpa", "X"));
+  await pg.waitForFunction(() => !els.airEmpty.hidden);
+  const linha = await pg.textContent("#detailRows");
+  assert.doesNotMatch(linha, /85/);
+  assert.match(linha, /[Ii]ndisponível/);
+});
+
+test("mostra a idade dos dados e atualiza ao voltar para o app", async (t) => {
+  funcoes = semAvisos;
+  let consultas = 0, rede = true;
+  const pg = await abrir(t, { relogio: true, clima: () => { consultas++; return rede ? previsao() : null; } });
+  await carregar(pg, 2, 0, "Z");
+  assert.match(await pg.textContent("#updated"), /Atualizado agora/);
+  await pg.clock.runFor(11 * 60000);
+  assert.match(await pg.textContent("#updated"), /há 1[01] min/);
+  assert.equal(consultas, 1);
+  rede = false;
+  await pg.clock.fastForward(3 * 3600000);
+  await pg.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  assert.match(await pg.textContent("#updated"), /há 3 h/);
+  await pg.waitForFunction(() => !els.error.hidden);
+  rede = true;
+  await pg.clock.runFor(7 * 60000);
+  await pg.waitForFunction(() => /Atualizado agora|há [0-6] min/.test(els.updated.textContent));
+  assert.ok(consultas >= 3 && consultas <= 4, `consultas ${consultas}`);
+});
+
+test("cancelar o compartilhamento não baixa a imagem", async (t) => {
+  funcoes = semAvisos;
+  const pg = await abrir(t);
+  await carregar(pg, 2, 0, "Z");
+  const baixou = (erro) => pg.evaluate(async (nome) => {
+    let n = 0;
+    HTMLAnchorElement.prototype.click = () => { n++; };
+    navigator.canShare = () => true;
+    navigator.share = async () => { throw new DOMException("x", nome); };
+    await shareCard();
+    return n;
+  }, erro);
+  assert.equal(await baixou("AbortError"), 0);
+  assert.equal(await baixou("NotAllowedError"), 1); // sem suporte de verdade: baixa
+});
+
+test("sugestões não reabrem depois da busca nem mostram texto antigo", async (t) => {
+  funcoes = semAvisos;
+  const pg = await abrir(t);
+  await pg.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = async (u, o) => {
+      if (!String(u).includes("/cidades")) return original(u, o);
+      const q = new URL(u).searchParams.get("q");
+      await new Promise((r) => setTimeout(r, q === "Sa" ? 700 : 100));
+      return Response.json({ cidades: [{ nome: q, uf: "SP", latitude: 2, longitude: 0, ibge: 1 }] });
+    };
+  });
+  await pg.fill("#searchInput", "Natal");
+  await pg.press("#searchInput", "Enter");
+  await pg.waitForTimeout(700);
+  assert.equal(await pg.isVisible("#suggestions"), false);
+  await pg.fill("#searchInput", "Sa");
+  await pg.waitForTimeout(350);
+  await pg.fill("#searchInput", "Santos");
+  await pg.waitForTimeout(1000);
+  assert.match(await pg.textContent("#suggestions"), /Santos/);
+});
+
+// Push de mentira: o Chromium de teste não tem serviço de push.
+const pushFalso = () => {
+  window.Notification = class { static permission = "granted"; static requestPermission = async () => "granted"; };
+  window.inscrito = null;
+  const pushManager = {
+    getSubscription: async () => window.inscrito,
+    subscribe: async () => (window.inscrito = { endpoint: "https://fcm.googleapis.com/x", unsubscribe: async () => { window.inscrito = null; return true; } }),
+  };
+  const reg = { pushManager, showNotification: async () => {} };
+  Object.defineProperty(navigator, "serviceWorker", { value: { ready: Promise.resolve(reg), getRegistration: async () => reg, register: async () => reg } });
+};
+const toast = (pg) => pg.textContent("#tbToast");
+
+test("não diz que ativou as notificações se o servidor recusar", async (t) => {
+  funcoes = (p) => (p.endsWith("subscribe") ? { status: 500, corpo: {} } : semAvisos());
+  const pg = await abrir(t, { preparar: pushFalso });
+  await pg.click("#notifyBtn");
+  await pg.waitForFunction(() => /servidor|ativadas!/.test(document.getElementById("tbToast")?.textContent));
+  assert.match(await toast(pg), /servidor/);
+  funcoes = semAvisos;
+  await pg.click("#notifyBtn"); // desliga
+  await pg.click("#notifyBtn"); // liga de novo
+  await pg.waitForFunction(() => /ativadas!/.test(document.getElementById("tbToast").textContent));
+});
+
+test("desligar as notificações sem internet cancela no aparelho", async (t) => {
+  funcoes = semAvisos;
+  const pg = await abrir(t, { preparar: pushFalso });
+  await pg.click("#notifyBtn");
+  await pg.waitForFunction(() => /ativadas!/.test(document.getElementById("tbToast")?.textContent));
+  await pg.context().setOffline(true);
+  await pg.click("#notifyBtn");
+  await pg.waitForTimeout(300);
+  assert.equal(await pg.evaluate(() => window.inscrito), null);
+});
+
+test("sino ligado sem inscrição se inscreve de novo ao abrir o app", async (t) => {
+  const pedidos = [];
+  funcoes = (p, metodo) => { if (p.endsWith("subscribe")) pedidos.push(metodo); return semAvisos(); };
+  const pg = await abrir(t, { preparar: pushFalso });
+  await pg.evaluate(() => localStorage.setItem("tb-notify", "1"));
+  await carregar(pg, 2, 0, "Z");
+  await pg.waitForFunction(() => window.inscrito, null, { timeout: 3000 });
+  await pg.waitForTimeout(200);
+  assert.deepEqual(pedidos, ["POST"]);
 });
