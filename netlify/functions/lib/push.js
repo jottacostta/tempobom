@@ -2,7 +2,7 @@
 // Monta a mensagem (alerta do INMET ou resumo do dia) e envia para os inscritos.
 const webpush = require("web-push");
 const { getStore } = require("@netlify/blobs");
-const { endpointValido } = require("./validar");
+const { obterParaEnvio, expirar } = require("./assinaturas");
 
 const SITE = process.env.URL || "https://tempobom.netlify.app";
 const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
@@ -11,8 +11,8 @@ const FORECAST_URL = "https://api.open-meteo.com/v1/forecast";
 function storePush() {
   const siteID = process.env.BLOBS_SITE_ID;
   const token = process.env.BLOBS_TOKEN;
-  if (siteID && token) return getStore({ name: "push-subs", siteID, token });
-  return getStore("push-subs"); // fallback: ambiente auto-configurado
+  if (siteID && token) return getStore({ name: "push-subs", siteID, token, consistency: "strong" });
+  return getStore({ name: "push-subs", consistency: "strong" }); // fallback: ambiente auto-configurado
 }
 
 const WMO = {
@@ -90,7 +90,7 @@ async function enviarParaTodos(mensagemFixa) {
   configurarVapid();
   const store = storePush();
   const { blobs } = await store.list();
-  let enviados = 0, removidos = 0, falhas = 0;
+  let total = 0, enviados = 0, removidos = 0, falhas = 0;
 
   // Quem está no mesmo local recebe a mesma mensagem: consulta uma vez só.
   const mensagens = new Map();
@@ -102,9 +102,12 @@ async function enviarParaTodos(mensagemFixa) {
   }
 
   async function enviarPara(b) {
-    let reg;
-    try { reg = await store.get(b.key, { type: "json" }); } catch { return; }
-    if (!reg || !reg.subscription || !endpointValido(reg.subscription.endpoint)) return;
+    let candidata;
+    try { candidata = await obterParaEnvio(store, b.key); } catch { falhas++; return; }
+    if (!candidata) return;
+    total++;
+    const { key, entry, sub } = candidata;
+    const reg = entry.data;
 
     const msg = mensagemFixa || (await mensagemDo(reg.loc));
     if (!msg) return;
@@ -112,11 +115,11 @@ async function enviarParaTodos(mensagemFixa) {
     const tag = msg.tag || "tb";
     const payload = JSON.stringify({ title: msg.title, body: msg.body, tag, url: SITE });
     try {
-      await webpush.sendNotification(reg.subscription, payload, { TTL: VALIDADE, topic: tag, timeout: ESPERA_MAX });
+      await webpush.sendNotification(sub, payload, { TTL: VALIDADE, topic: tag, timeout: ESPERA_MAX });
       enviados++;
     } catch (err) {
       if (err && (err.statusCode === 404 || err.statusCode === 410)) {
-        try { await store.delete(b.key); removidos++; } catch { /* ignora */ }
+        try { if (await expirar(store, key, entry, sub)) removidos++; } catch { falhas++; }
       } else { falhas++; }
     }
   }
@@ -124,7 +127,7 @@ async function enviarParaTodos(mensagemFixa) {
   // Vários envios ao mesmo tempo, para todos receberem antes do limite de tempo da função.
   const fila = blobs.values();
   await Promise.all(Array.from({ length: ENVIOS_JUNTOS }, async () => { for (const b of fila) await enviarPara(b); }));
-  return { total: blobs.length, enviados, removidos, falhas };
+  return { total, enviados, removidos, falhas };
 }
 
 module.exports = { montarMensagem, enviarParaTodos, configurarVapid, storePush };
