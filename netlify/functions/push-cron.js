@@ -8,7 +8,7 @@ exports.handler = async () => {
     console.log("push-cron:", JSON.stringify(r));
     return { statusCode: 200, body: JSON.stringify(r) };
   } catch (e) {
-    console.error("push-cron erro:", e);
-    return { statusCode: 500, body: String(e) };
+    console.error("push-cron: falha no envio");
+    return { statusCode: 500, body: JSON.stringify({ erro: "falha no envio" }) };
   }
 };

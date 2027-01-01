@@ -30,7 +30,7 @@ before(async () => {
   });
   await new Promise((r) => servidor.listen(0, r));
   base = `http://localhost:${servidor.address().port}`;
-  navegador = await chromium.launch();
+  navegador = await chromium.launch(process.env.CHROMIUM_EXECUTABLE ? { executablePath: process.env.CHROMIUM_EXECUTABLE } : {});
 });
 after(async () => { await navegador?.close(); servidor?.closeAllConnections(); servidor?.close(); });
 
@@ -51,7 +51,7 @@ function previsao({ fusoH = 0, temp = 25 } = {}) {
 
 // radar: respostas da API do RadarMeteorológico (null = fora do ar)
 // clima: previsão, ou função (latitude) => previsão / { status } / promessa. ar: idem para a qualidade do ar.
-async function abrir(t, { sw = false, radar = null, clima = previsao(), ar = null, fuso, preparar, relogio } = {}) {
+async function abrir(t, { sw = false, radar = null, clima = previsao(), ar = null, fuso, preparar, relogio, rainFrames = null } = {}) {
   const ctx = await navegador.newContext({ serviceWorkers: sw ? "allow" : "block", timezoneId: fuso });
   t.after(() => ctx.close());
   await ctx.route((u) => !u.href.startsWith(base), async (rota) => {
@@ -64,6 +64,7 @@ async function abrir(t, { sw = false, radar = null, clima = previsao(), ar = nul
       return c.status ? rota.fulfill({ status: c.status, json: { error: true }, headers: { "Access-Control-Allow-Origin": "*" } }) : json(c);
     }
     if (ar && u.host.startsWith("air-quality")) { const a = ar(lat); return a ? json(a) : rota.abort(); }
+    if (rainFrames && u.host === "api.rainviewer.com") return json(rainFrames);
     if (radar && u.pathname.endsWith("/cidades")) return json({ cidades: radar.cidades });
     if (radar && u.pathname.endsWith("/alertas")) return json({ alertas: radar.alertas });
     return rota.abort();
@@ -297,7 +298,11 @@ const pushFalso = () => {
   window.inscrito = null;
   const pushManager = {
     getSubscription: async () => window.inscrito,
-    subscribe: async () => (window.inscrito = { endpoint: "https://fcm.googleapis.com/x", unsubscribe: async () => { window.inscrito = null; return true; } }),
+    subscribe: async () => (window.inscrito = {
+      endpoint: "https://fcm.googleapis.com/x",
+      toJSON() { if (!window.inscrito) throw new Error("inscrição já cancelada"); return { endpoint: this.endpoint, keys: { p256dh: "publica-ficticia", auth: "prova-ficticia" } }; },
+      unsubscribe: async () => { window.inscrito = null; return true; },
+    }),
   };
   const reg = { pushManager, showNotification: async () => {} };
   Object.defineProperty(navigator, "serviceWorker", { value: { ready: Promise.resolve(reg), getRegistration: async () => reg, register: async () => reg } });
@@ -336,4 +341,61 @@ test("sino ligado sem inscrição se inscreve de novo ao abrir o app", async (t)
   await pg.waitForFunction(() => window.inscrito, null, { timeout: 3000 });
   await pg.waitForTimeout(200);
   assert.deepEqual(pedidos, ["POST"]);
+});
+
+test("desligar notificações envia a prova capturada antes de cancelar no aparelho", async (t) => {
+  funcoes = semAvisos;
+  const pg = await abrir(t, { preparar: pushFalso });
+  await pg.click("#notifyBtn");
+  await pg.waitForFunction(() => /ativadas!/.test(document.getElementById("tbToast").textContent));
+  const pedido = pg.waitForRequest(r => r.url().endsWith("/subscribe") && r.method() === "DELETE");
+  await pg.click("#notifyBtn");
+  const enviado = (await pedido).postDataJSON();
+  assert.equal(enviado.subscription.endpoint, "https://fcm.googleapis.com/x");
+  assert.equal(enviado.subscription.keys.auth, "prova-ficticia");
+  assert.equal(await pg.evaluate(() => window.inscrito), null);
+});
+
+test("linha do tempo do radar usa fuso da cidade e liga pontos a quadros RainViewer", async (t) => {
+  funcoes = semAvisos;
+  const clima = previsao({ fusoH: 9 });
+  clima.timezone = "Asia/Tokyo";
+  const alvo = Date.now() + 3600000;
+  const i = clima.minutely_15.time.findIndex(x => Date.parse(x + "Z") - 9 * 36e5 >= alvo);
+  clima.minutely_15.precipitation[i] = 1;
+  const instante = Date.parse(clima.minutely_15.time[i] + "Z") - 9 * 36e5;
+  const pg = await abrir(t, { clima, fuso: "America/Sao_Paulo", rainFrames: {
+    host: "https://tiles.example.invalid", radar: { past: [{ time: Math.floor(Date.now() / 1000) - 900, path: "/passado" }],
+      nowcast: [{ time: instante / 1000, path: "/futuro" }] }
+  }, preparar: () => {
+    // Somente a interface Leaflet; as respostas de API são inteiramente fictícias.
+    const map = { setView() { return this; }, invalidateSize() {}, removeLayer() {} };
+    const layer = () => ({ addTo() { return this; }, setOpacity(n) { this.opacity = n; }, setLatLng() {} });
+    window.L = { map: () => map, tileLayer: layer, circleMarker: layer };
+  }});
+  await carregar(pg, 2, 0, "Tóquio");
+  await pg.waitForFunction(() => radar.frames.length === 2 && radar.timeline.length > 1);
+  await pg.evaluate(() => applyView("radar"));
+  const estado = await pg.evaluate((alvo) => {
+    const i = radar.timeline.findIndex(p => p.time.getTime() === alvo);
+    pauseRadarAt(i);
+    return { i, idx: radar.idx, tempo: radar.timeline[radar.timelineIdx].time.getTime(), labels: document.querySelectorAll(".radar-rain-point").length,
+      opacidade: radar.layers[1].opacity, texto: els.radarTime.textContent };
+  }, instante);
+  assert.ok(estado.i >= 0 && estado.labels > 1, JSON.stringify(estado));
+  assert.equal(estado.tempo, instante);
+  assert.equal(estado.idx, 1);
+  assert.equal(estado.opacidade, 0.75);
+  assert.match(estado.texto, /previsão/);
+  assert.match(await pg.textContent("#radarSummary"), /Chuva prevista/);
+});
+
+test("Leaflet tem URLs fixas, integridade SRI e crossorigin", async (t) => {
+  funcoes = semAvisos;
+  const pg = await abrir(t);
+  const recursos = await pg.evaluate(() => [...document.querySelectorAll("[src*='leaflet'],[href*='leaflet']")].map(e => ({
+    url: e.src || e.href, integrity: e.integrity, crossOrigin: e.crossOrigin,
+  })));
+  assert.equal(recursos.length, 2);
+  assert.ok(recursos.every(r => r.url.includes("leaflet@1.9.4/dist/") && /^sha256-/.test(r.integrity) && r.crossOrigin === "anonymous"));
 });

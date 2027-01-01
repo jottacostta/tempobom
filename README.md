@@ -43,7 +43,7 @@ HTML, CSS e JavaScript puro (sem framework). Funções serverless no Netlify par
 | `noticias.js` | Notícias meteorológicas (Google News RSS) |
 | `subscribe.js` | Guarda/remove inscrições de push (Netlify Blobs) |
 | `push-cron.js` | Envio agendado do resumo diário + alertas (cron em `netlify.toml`) |
-| `push-test.js` | Disparo manual de teste (protegido por token) |
+| `push-test.js` | Disparo manual de teste (POST com Authorization Bearer; nunca token na URL) |
 | `lib/push.js` | Lógica compartilhada de montagem/envio das notificações |
 
 Variáveis de ambiente usadas pelas notificações (configuradas só no Netlify, nunca versionadas): `VAPID_PUBLIC`, `VAPID_PRIVATE`, `VAPID_SUBJECT`, `PUSH_TEST_TOKEN`, `BLOBS_SITE_ID`, `BLOBS_TOKEN`.
@@ -66,3 +66,14 @@ netlify deploy --prod --dir .  # Netlify (host principal)
 
 ---
 © JCSolutions
+
+## Segurança e migração das notificações (Corregedoria)
+
+- O armazenamento usa chave versionada SHA-256 do endpoint completo. Inscrições antigas são migradas no próximo envio ou sincronização do navegador; grava-se a entrada canônica primeiro e substitui-se o legado por marcador somente com ETag correspondente. Não se tenta adivinhar registros já perdidos por colisão antiga: o navegador os recria ao sincronizar.
+- Atualização e cancelamento da inscrição registrada exigem as próprias chaves Web Push (prova de posse), comparadas sem vazamento por tempo e sem retornar os valores. O descarte cria um marcador inativo sem localização/inscrição; o legado residual não ressuscita. A aplicação antiga ainda consegue cancelar localmente; reabra o PWA atualizado para cancelar também no servidor.
+- A biblioteca Blobs usa versão 10.0.0 e gravações condicionais, necessárias para evitar sobrescrita concorrente. O namespace do store permanece `push-subs`. Os testes usam mocks, sem ler ou gravar o store real.
+- O teste manual aceita apenas POST com `Authorization: Bearer` e JSON opcional `{"msg":"texto"}` (máximo 160 caracteres). Rotacione o token (aleatório, mínimo de 32 caracteres) em produção antes da publicação, pois a versão anterior utilizava query string que pode ter sido registrada em históricos/logs. Não teste na produção sem autorização: o endpoint envia a todos os inscritos.
+- Não acione notificações nem migração em uma Deploy Preview com credenciais do store de produção; o Netlify Blobs site-wide é compartilhado. Homologue com store e credenciais isolados.
+- Rollback: não reverta apenas as funções para a versão antiga após a migração; isso reintroduziria a colisão e a ausência de autorização. Preserve a leitura de chaves canônicas/marcadores e a autenticação. Se precisar de rollback operacional, pause envios e valide o estado do store em ambiente isolado antes de restaurar serviço.
+- Leaflet 1.9.4 usa o CDN e os hashes SRI publicados pela [Leaflet](https://leafletjs.com/download.html). O radar mantém o horário local da cidade no painel e a comparação de instantes UTC para alinhar as imagens RainViewer.
+- CI: `npm ci`, `npx playwright install chromium` e `npm test`; nenhuma credencial ou notificação real é necessária.
