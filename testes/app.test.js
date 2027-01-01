@@ -337,3 +337,24 @@ test("sino ligado sem inscrição se inscreve de novo ao abrir o app", async (t)
   await pg.waitForTimeout(200);
   assert.deepEqual(pedidos, ["POST"]);
 });
+
+test("assinatura JCSOLUTIONS carrega em tema claro, escuro e offline", async (t) => {
+  funcoes = semAvisos;
+  const pg = await abrir(t, { sw: true });
+  await pg.setViewportSize({ width: 360, height: 800 });
+  await pg.evaluate(() => navigator.serviceWorker.ready);
+  await pg.reload();
+  await pg.waitForFunction(() => navigator.serviceWorker.controller);
+  const marca = pg.getByAltText("JCSOLUTIONS", { exact: true });
+  await marca.scrollIntoViewIfNeeded();
+  await pg.waitForFunction(() => document.querySelector(".foot-brand-logo").naturalWidth === 1254);
+  assert.equal(await marca.isVisible(), true);
+  assert.equal(await marca.evaluate(el => el.getBoundingClientRect().width <= 140), true);
+  await pg.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+  assert.equal(await marca.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)");
+  assert.equal(await pg.evaluate(async () => !!(await caches.match("./assets/jcsolutions-logo-transparent.png"))), true);
+  await pg.context().setOffline(true);
+  await pg.reload();
+  await pg.waitForFunction(() => document.querySelector(".foot-brand-logo").naturalWidth === 1254);
+  assert.equal(await marca.isVisible(), true);
+});
